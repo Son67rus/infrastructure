@@ -1,6 +1,6 @@
 variable "name" {
   type        = string
-  description = "Имя ВМ"
+  description = "chapter5-lesson2-046-37"
   default     = "chapter5-lesson2-046-37"
 }
 
