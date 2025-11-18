@@ -1,7 +1,6 @@
 variable "instance_name" {
-  type        = string
-  default     = "chapter5-lesson2-046-37"
-  description = "chapter5-lesson2-046-37"
+  type    = string
+  default = "chapter5-lesson2-046-37"
 }
 
 variable "instance_zone" {
