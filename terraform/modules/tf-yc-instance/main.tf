@@ -22,15 +22,9 @@ resource "yandex_compute_instance" "this" {
   }
 
   metadata = {
-    user-data = <<-EOF
-      #cloud-config
-      users:
-        - name: ansible
-          groups: ansible, sudo
-          shell: /bin/bash
-          sudo: ['ALL=(ALL) NOPASSWD:ALL']
-          ssh_authorized_keys:
-            - ${chomp(var.ssh_pub_key)}
-      EOF
+    user-data = templatefile("${path.module}/templates/cloud-init.yaml", {
+      ssh_pub_key = chomp(var.ssh_pub_key)
+    })
   }
-}
+  }
+
