@@ -1,6 +1,6 @@
 variable "instance_name" {
   type        = string
-  default     = "test-vm"
+  default     = "chapter5-lesson2-046-37"
   description = "chapter5-lesson2-046-37"
 }
 
