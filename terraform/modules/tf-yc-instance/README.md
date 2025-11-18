@@ -12,7 +12,7 @@
 ## Входные переменные
 | Имя | Тип | По умолчанию | Описание |
 |-----|-----|--------------|----------|
-| `name` | `string` | `"test-vm"` | Имя ВМ |
+| `name` | `string` | `"chapter5-lesson2-046-37"` | Имя ВМ |
 | `zone` | `string` | `"ru-central1-a"` | Зона |
 | `platform_id` | `string` | `"standard-v3"` | Платформа |
 | `cores`, `memory`, `disk_size` | `number` | `2`, `2`, `10` | Характеристики |
