@@ -28,3 +28,9 @@ variable "ssh_public_key" {
   type        = string
   description = "Путь к публичному SSH-ключу (например, '~/.ssh/id_ed25519.pub')"
 }
+
+variable "preemptible" {
+  description = "Запускать ли ВМ как прерываемую (spot)"
+  type        = bool
+  default     = false
+}

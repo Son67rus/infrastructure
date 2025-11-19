@@ -6,3 +6,6 @@
 *.tfvars.json
 crash.log
 *.log
+*.tfvars
+.terraform/
+terraform.tfstate*

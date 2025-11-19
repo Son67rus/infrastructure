@@ -26,5 +26,8 @@ resource "yandex_compute_instance" "this" {
       ssh_pub_key = chomp(var.ssh_pub_key)
     })
   }
+  scheduling_policy {
+    preemptible = true  
+  }
   }
 
