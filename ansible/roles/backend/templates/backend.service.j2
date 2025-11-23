@@ -1,0 +1,14 @@
+[Unit]
+Description=Backend Service
+After=network.target
+
+[Service]
+Type=simple
+User=backend
+WorkingDirectory=/opt/backend
+ExecStart=/usr/bin/java -jar /opt/backend/backend.jar
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

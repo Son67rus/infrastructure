@@ -1,0 +1,16 @@
+[Unit]
+Description=Frontend Service
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/frontend
+ExecStart=/usr/bin/http-server -p 8081 --no-cache
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target

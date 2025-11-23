@@ -1,0 +1,73 @@
+# roles/frontend/tasks/main.yml
+---
+- name: Add NodeSource key
+  apt_key:
+    url: https://deb.nodesource.com/gpgkey/nodesource.gpg.key
+    state: present
+    become: yes
+
+- name: Add NodeSource repo
+  apt_repository:
+    repo: "deb https://deb.nodesource.com/node_18.x {{ ansible_distribution_release }} main"
+    state: present
+    become: yes
+
+- name: Install nodejs and npm
+  apt:
+    name: [nodejs, npm]
+    state: present
+    update_cache: yes
+    become: yes
+
+- name: Ensure www-data user exists
+  user:
+    name: www-data
+    system: yes
+    shell: /usr/sbin/nologin
+    become: yes
+
+- name: Create web root
+  file:
+    path: /var/www/html
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: '0755'
+    become: yes
+
+- name: Download frontend artifact from Nexus
+  unarchive:
+    src: "{{ nexus_url }}/frontend-dist-{{ frontend_version | default('1.0.0') }}.tar.gz"
+    dest: /var/www/html
+    remote_src: yes
+    owner: www-data
+    group: www-data
+    url_username: "{{ nexus_username }}"
+    url_password: "{{ nexus_password }}"
+    force_basic_auth: yes
+    become: yes
+
+- name: Install http-server
+  npm:
+    name: http-server
+    global: yes
+    state: present
+    become: yes
+
+- name: Create systemd unit
+  template:
+    src: frontend.service.j2
+    dest: /etc/systemd/system/frontend.service
+    owner: root
+    group: root
+    mode: '0644'
+    become: yes
+  notify: restart frontend
+
+- name: Enable and start frontend
+  systemd:
+    name: frontend
+    enabled: yes
+    state: started
+    daemon_reload: yes
+    become: yes
