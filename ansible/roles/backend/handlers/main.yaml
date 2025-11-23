@@ -1,0 +1,6 @@
+
+- name: restart backend
+  become: true
+  systemd:
+    name: backend
+    state: restarted

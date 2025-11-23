@@ -1,0 +1,56 @@
+# roles/backend/tasks/main.yml
+---
+- name: Install OpenJDK 17
+  become: yes
+  apt:
+    name: openjdk-17-jdk
+    state: present
+    update_cache: yes
+    
+
+- name: Create backend user
+  user:
+    name: backend
+    system: yes
+    shell: /usr/sbin/nologin
+    create_home: yes
+    become: yes
+
+- name: Create work directory
+  file:
+    path: /opt/backend
+    state: directory
+    owner: backend
+    group: backend
+    mode: '0755'
+    become: yes
+
+- name: Download backend artifact from Nexus
+  get_url:
+    url: "{{ nexus_url }}/backend-{{ backend_version | default('1.0.0') }}.jar"
+    dest: /opt/backend/backend.jar
+    owner: backend
+    group: backend
+    mode: '0644'
+    url_username: "{{ nexus_username }}"
+    url_password: "{{ nexus_password }}"
+    force_basic_auth: yes
+    become: yes
+
+- name: Create systemd unit
+  template:
+    src: backend.service.j2
+    dest: /etc/systemd/system/backend.service
+    owner: root
+    group: root
+    mode: '0644'
+    become: yes
+  notify: restart backend
+
+- name: Enable and start backend
+  systemd:
+    name: backend
+    enabled: yes
+    state: started
+    daemon_reload: yes
+    become: yes

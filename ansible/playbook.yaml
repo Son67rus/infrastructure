@@ -1,0 +1,11 @@
+---
+- name: Deploy backend and frontend
+  hosts: backend_frontend
+  tasks:
+    - name: Run backend role
+      include_role:
+        name: backend
+
+    - name: Run frontend role
+      include_role:
+        name: frontend

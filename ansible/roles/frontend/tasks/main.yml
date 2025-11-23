@@ -1,0 +1,130 @@
+# roles/frontend/tasks/main.yml
+---
+
+- name: Ensure curl is installed
+  become: true
+  apt:
+    name: curl
+    state: present
+    update_cache: yes
+
+- name: Download NodeSource setup script (23.x)
+  become: true
+  get_url:
+    url: https://deb.nodesource.com/setup_23.x
+    dest: /tmp/nodesource_setup.sh
+    mode: '0755'
+
+- name: Run NodeSource setup script
+  become: true
+  command: /bin/bash /tmp/nodesource_setup.sh
+  args:
+    creates: /etc/apt/sources.list.d/nodesource.list
+
+- name: Install Node.js (npm included via corepack)
+  become: true
+  apt:
+    name: nodejs
+    state: present
+    update_cache: yes
+
+
+- name: Enable corepack
+  become: true
+  command: corepack enable
+
+
+
+- name: Verify Node.js and npm
+  command: "{{ item }}"
+  loop:
+    - node --version
+    - npm --version
+  register: versions
+  changed_when: false
+- debug:
+    msg: "{{ versions.results | map(attribute='stdout') | list }}"
+  when: ansible_verbosity > 1
+
+
+- name: Ensure www-data user exists
+  become: true
+  user:
+    name: www-data
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: true
+    home: /var/www
+
+- name: Create web root
+  become: true
+  file:
+    path: /var/www/html
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: '0755'
+
+- name: Ensure temporary directory for artifact exists
+  ansible.builtin.file:
+    path: /tmp/frontend-artifact
+    state: directory
+    mode: '0755'
+
+- name: Download frontend artifact from Nexus
+  get_url:
+    url: "{{ nexus_url_frontend }}"
+    dest: /tmp/frontend-artifact/sausage-store.tar.gz
+    mode: '0644'
+    url_username: "{{ nexus_username }}"
+    url_password: "{{ nexus_password }}"
+    force_basic_auth: true
+
+    
+
+- name: Ensure frontend target directory exists
+  become: true
+  ansible.builtin.file:
+    path: /var/www
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: '0755'
+  
+
+- name: Extract frontend artifact
+  unarchive:
+    src: "/tmp/frontend-artifact/sausage-store.tar.gz"
+    dest: /var/www
+    remote_src: true
+    owner: www-data
+    group: www-data
+  become: true
+  
+
+
+- name: Install http-server globally via npm
+  become: true
+  npm:
+    name: http-server
+    global: true
+    state: present
+
+
+- name: Create systemd unit for frontend
+  become: true
+  template:
+    src: frontend.service.j2
+    dest: /etc/systemd/system/frontend.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: restart frontend
+
+- name: Enable and start frontend
+  become: true
+  systemd:
+    name: frontend
+    enabled: true
+    state: started
+    daemon_reload: true

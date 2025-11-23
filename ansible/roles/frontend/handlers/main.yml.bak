@@ -1,0 +1,6 @@
+---
+- name: restart frontend
+  systemd:
+    name: frontend
+    state: restarted
+    become: yes
