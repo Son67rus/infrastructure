@@ -20,17 +20,36 @@ spec:
     spec:
       containers:
       - name: backend-report
+        # 🔴 ЗАМЕНИТЕ на ваш реальный образ!
         image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend-report:latest
         ports:
         - containerPort: 8080
           name: http
         env:
-        # Секреты из Secret
+        # ConfigMap values
+        - name: APP_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: backend-report-config
+              key: APP_ENV
+        - name: LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: backend-report-config
+              key: LOG_LEVEL
+        # Secrets (MongoDB URI из Vault через backend-secrets)
+        - name: SPRING_DATA_MONGODB_URI
+          valueFrom:
+            secretKeyRef:
+              name: backend-secrets
+              key: spring_data_mongodb_uri
+              optional: true
         - name: REPORT_DB_PASSWORD
           valueFrom:
             secretKeyRef:
               name: backend-report-secrets
               key: report_db_password
+              optional: true
         resources:
           requests:
             memory: "128Mi"
@@ -44,3 +63,9 @@ spec:
             port: 8080
           initialDelaySeconds: 30
           periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 5

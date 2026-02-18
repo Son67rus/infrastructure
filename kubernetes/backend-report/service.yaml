@@ -4,8 +4,8 @@ metadata:
   name: backend-report-service
   namespace: std-046-37
   labels:
-    app: sausage-store
-    component: backend-report
+    app: backend-report
+    component: sausage-store
 spec:
   type: ClusterIP
   selector:
