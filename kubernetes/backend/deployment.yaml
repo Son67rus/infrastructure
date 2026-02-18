@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+meta
+  name: backend
+  namespace: std-046-37
+  labels:
+    app: backend
+    component: sausage-store
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+      component: sausage-store
+  template:
+    meta
+      labels:
+        app: backend
+        component: sausage-store
+    spec:
+      containers:
+      - name: backend
+        image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend:latest
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        # MongoDB URI из Secret
+        - name: SPRING_DATA_MONGODB_URI
+          valueFrom:
+            secretKeyRef:
+              name: backend-secrets
+              key: spring_data_mongodb_uri
+        # JWT secret из Secret
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: backend-secrets
+              key: jwt_secret
+        # Vault config (если используется Spring Cloud Vault)
+        - name: SPRING_CLOUD_VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: backend-secrets
+              key: vault_token
+              optional: true
+        - name: SPRING_CLOUD_VAULT_URI
+          value: "http://vault.std-046-37.svc.cluster.local:8200"
+        - name: SPRING_CLOUD_VAULT_KV_BACKEND
+          value: "secret"
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 8080
+          initialDelaySeconds: 60
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 5
