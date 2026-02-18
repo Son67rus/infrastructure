@@ -1,6 +1,6 @@
 deploy:k8s:
   stage: deploy
-  image: bitnami/kubectl:1.28
+  image: registry.k8s.io/kubectl:v1.28.0
   variables:
     NAMESPACE: "std-046-37"
     KUBECONFIG: "/tmp/kubeconfig"
