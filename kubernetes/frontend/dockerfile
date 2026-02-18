@@ -1,0 +1,24 @@
+# Stage 1: Build
+FROM node:16 as build
+
+WORKDIR /app
+
+# Копируем package files
+COPY package*.json ./
+
+# Устанавливаем зависимости и собираем проект
+RUN npm ci && npm run build
+
+# Stage 2: Serve
+FROM nginx:latest
+
+# Копируем конфиг Nginx (будет добавлен через ConfigMap, но можно и сюда)
+# В данном случае мы будем монтировать конфиг через K8s ConfigMap, 
+# но статические файлы копируем сюда.
+COPY --from=build /app/build /usr/share/nginx/html
+
+# EXPOSE 8080 указан в задании, хотя стандартный nginx 80. 
+# Будем слушать 8080 в конфиге.
+EXPOSE 8080
+
+CMD ["nginx", "-g", "daemon off;"]

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: <имя_неймспейса_студента>
+data:
+  VAULT_HOST: "<student_vault_host>" # Замени на хост из задания
