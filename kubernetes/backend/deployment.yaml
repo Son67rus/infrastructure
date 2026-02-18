@@ -1,6 +1,6 @@
 apiVersion: apps/v1
 kind: Deployment
-meta
+metadata:
   name: backend
   namespace: std-046-37
   labels:
@@ -13,7 +13,7 @@ spec:
       app: backend
       component: sausage-store
   template:
-    meta
+    metadata:
       labels:
         app: backend
         component: sausage-store
