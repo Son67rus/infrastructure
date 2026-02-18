@@ -12,8 +12,6 @@ test:ci:
         - kubernetes/**/*
   script:
     - echo "✅ CI Pipeline Started"
-    - echo "Branch: $CI_COMMIT_BRANCH"
-    - echo "Commit: $CI_COMMIT_SHORT_SHA"
     - echo "🔍 Checking changes in kubernetes/:"
     - git diff --name-only HEAD~1 HEAD | grep kubernetes/ || echo "No changes detected"
 
