@@ -18,6 +18,8 @@ spec:
         app: frontend
         component: sausage-store
     spec:
+      imagePullSecrets:
+      - name: gitlab-registry-secret
       containers:
       - name: frontend
         image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-frontend:latest

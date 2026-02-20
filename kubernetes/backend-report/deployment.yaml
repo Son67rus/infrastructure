@@ -18,6 +18,8 @@ spec:
         app: backend-report
         component: sausage-store
     spec:
+      imagePullSecrets:
+      - name: gitlab-registry-secret
       containers:
       - name: backend-report
         # 🔴 ЗАМЕНИТЕ на ваш реальный образ!
