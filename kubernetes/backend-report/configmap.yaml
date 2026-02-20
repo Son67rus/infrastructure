@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-report-config
+  namespace: std-046-37
+data:
+  # Конфигурация для Python-приложения (можно расширить по необходимости)
+  APP_ENV: "production"
+  LOG_LEVEL: "INFO"
+  REPORT_FORMAT: "pdf"
+  # Путь для временных файлов отчётов
+  REPORT_OUTPUT_DIR: "/tmp/reports"
