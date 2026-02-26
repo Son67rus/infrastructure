@@ -1,5 +1,6 @@
 # .gitlab-ci.yml
 # Infrastructure repository: Kubernetes manifests deployment
+# Быстрый фикс: убрана kubectl cluster-info (RBAC workaround)
 
 stages:
   - validate
@@ -12,14 +13,13 @@ stages:
 variables:
   K8S_NAMESPACE: "std-046-37"
   KUBECONFIG: "${CI_PROJECT_DIR}/kubeconfig"
-  # Domain for Ingress
   APP_DOMAIN: "std-046-37.k8s.praktikum-services.tech"
 
 # ============================================
 # 🔐 Reusable Templates (DRY Principle)
 # ============================================
 
-# 🔹 Шаблон: Настройка kubectl (подключение к кластеру)
+# 🔹 Шаблон: Настройка kubectl (без cluster-info для обхода RBAC)
 .kube-setup: &kube-setup
   before_script:
     - echo "🔐 Setting up kubectl..."
@@ -27,9 +27,9 @@ variables:
     - echo "$KUBE_CONFIG" > "${KUBECONFIG}"
     - chmod 600 "${KUBECONFIG}"
     - export KUBECONFIG="${KUBECONFIG}"
-    # Проверка подключения
-    - kubectl cluster-info
-    - kubectl get namespace "${K8S_NAMESPACE}"
+    # ✅ Убрали kubectl cluster-info — не требует прав на kube-system
+    # ✅ Проверка подключения будет при первом kubectl apply
+    - echo "✅ kubectl configured"
 
 # 🔹 Шаблон: Очистка чувствительных данных
 .kube-cleanup: &kube-cleanup
@@ -40,30 +40,36 @@ variables:
     - unset VAULT_ADDR
     - unset VAULT_TOKEN
 
-# 🔹 Шаблон: Валидация YAML-манифестов
-# 🔹 Шаблон: Оффлайн-валидация (без доступа к API серверу)
+# 🔹 Шаблон: Оффлайн-валидация YAML-манифестов (без доступа к API)
 .validate-manifests: &validate-manifests
   script:
-    - echo "🔍 Validating manifests (offline mode)..."
-    # Просто проверяем, что файлы существуют и не пустые
+    - echo "🔍 Validating Kubernetes manifests (offline)..."
     - |
       for f in kubernetes/*/*.yaml; do
-        [ -f "$f" ] && [ -s "$f" ] && echo "✅ $f" || { echo "❌ $f missing or empty"; exit 1; }
+        if [ -f "$f" ]; then
+          python3 -c "import yaml; yaml.safe_load(open('$f'))" 2>/dev/null || {
+            echo "❌ Invalid YAML in $f"
+            exit 1
+          }
+          echo "✅ $f"
+        fi
       done
-    - echo "✅ All manifest files present"
+    - echo "✅ All manifests passed offline validation"
 
 # ============================================
 # 🚀 Jobs
 # ============================================
 
-# 🔹 Job: Валидация манифестов (запускается всегда при MR)
+# 🔹 Job: Валидация манифестов (оффлайн, без API доступа)
 validate:k8s:
   stage: validate
-  image: bitnami/kubectl:latest
+  image: python:3.11-alpine
   <<: *validate-manifests
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "kubernetes"'
+      changes:
+        - kubernetes/**/*
 
 # 🔹 Job: Деплой в Kubernetes
 deploy:k8s:
@@ -89,6 +95,7 @@ deploy:k8s:
     - |
       if [ -f "kubernetes/backend/secrets.yaml.template" ]; then
         envsubst < kubernetes/backend/secrets.yaml.template > kubernetes/backend/secrets.yaml
+        echo "✅ secrets.yaml generated from template"
       else
         echo "⚠️  secrets.yaml.template not found, using existing secrets.yaml"
       fi
@@ -111,6 +118,9 @@ deploy:k8s:
     - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
     
+    # ✅ Backend-report исключён из K8s (деплоится на VM через docker-compose)
+    - echo "⏭️  Skipping backend-report (deploys via docker-compose on VM)"
+    
     # Ingress
     - echo "🌐 Applying Ingress..."
     - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
@@ -127,7 +137,7 @@ deploy:k8s:
     
     - echo "✅ Deployment completed successfully!"
 
-# 🔹 Job: Остановка/удаление приложения (для cleanup)
+# 🔹 Job: Остановка/удаление приложения (для cleanup, вручную)
 stop:k8s:
   stage: stop
   image: bitnami/kubectl:latest
