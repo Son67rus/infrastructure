@@ -99,9 +99,9 @@ deploy:k8s:
     url: "https://${APP_DOMAIN}"
   
   rules:
-    - if: '$CI_COMMIT_BRANCH'
+    - if: $CI_COMMIT_BRANCH == "kubernetes-deployment"'
       changes:
-        - kubernetes/**/*
+      - kubernetes/**/*
   
   script:
     - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
