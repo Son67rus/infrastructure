@@ -1,7 +1,7 @@
 # kubernetes/backend-report/deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
-meta
+metadata:
   name: backend-report
   namespace: std-046-37
   labels:
