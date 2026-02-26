@@ -3,7 +3,11 @@ kind: ConfigMap
 metadata:
   name: backend-config
   namespace: std-046-37
+  labels:
+    app: backend
+    component: sausage-store
 data:
   APP_ENV: "production"
   LOG_LEVEL: "INFO"
   SPRING_PROFILES_ACTIVE: "kubernetes"
+  _placeholder: "backend-config"
