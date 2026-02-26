@@ -7,7 +7,4 @@ metadata:
     app: backend
     component: sausage-store
 data:
-  APP_ENV: "production"
-  LOG_LEVEL: "INFO"
-  SPRING_PROFILES_ACTIVE: "kubernetes"
   _placeholder: "backend-config"
