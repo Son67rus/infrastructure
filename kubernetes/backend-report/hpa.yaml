@@ -1,0 +1,20 @@
+# kubernetes/backend-report/hpa.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: backend-report-hpa
+  namespace: std-046-37
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: backend-report
+  minReplicas: 2          #  Минимум 2 реплики
+  maxReplicas: 5          #  Максимум 5 реплик
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 75  # Масштабировать при 75% CPU

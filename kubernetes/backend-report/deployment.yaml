@@ -1,0 +1,77 @@
+# kubernetes/backend-report/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+meta
+  name: backend-report
+  namespace: std-046-37
+  labels:
+    app: backend-report
+    component: sausage-store
+spec:
+  revisionHistoryLimit: 12  
+  replicas: 2               
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 20%
+  selector:
+    matchLabels:
+      app: backend-report
+      component: sausage-store
+  template:
+    meta
+      labels:
+        app: backend-report
+        component: sausage-store
+    spec:
+      imagePullSecrets:
+      - name: gitlab-registry-secret
+      # ✅ Anti-affinity: распределять поды по разным узлам
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - backend-report
+              topologyKey: kubernetes.io/hostname
+      containers:
+      - name: backend-report
+        image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend-report:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8080
+          name: http
+        
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+        env:
+        - name: PORT
+          value: "8080"
+        - name: SPRING_DATA_MONGODB_URI
+          valueFrom:
+            secretKeyRef:
+              name: backend-report-secrets
+              key: spring_data_mongodb_uri
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5

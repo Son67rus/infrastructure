@@ -106,80 +106,45 @@ deploy:k8s:
   script:
     - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
     
-    # ✅ 1. Генерация secrets.yaml из template + переменных окружения GitLab
-    #- echo "🔐 Generating backend secrets from template..."
-   # - |
-   #   if [ -f "kubernetes/backend/secrets.yaml.template" ]; then
-    #    envsubst < kubernetes/backend/secrets.yaml.template > kubernetes/backend/secrets.yaml
-    #    echo "✅ secrets.yaml generated from template"
-    #  else
-    #    echo "⚠️  secrets.yaml.template not found, using existing secrets.yaml"
-    #  fi
-    - echo "🔐 Using static backend secrets.yaml..."
-    # ✅ 2. Применение манифестов в правильном порядке
+    # ✅ 1. Применение манифестов в правильном порядке
     # ConfigMaps и Secrets
     - echo "📦 Applying ConfigMaps and Secrets..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend/secrets.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/backend-report/configmap.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/backend-report/secrets.yaml -n "${K8S_NAMESPACE}"
     
     # Services
     - echo "🔗 Applying Services..."
     - kubectl apply -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/backend-report/service.yaml -n "${K8S_NAMESPACE}"
     
     # Deployments
     - echo "📊 Applying Deployments..."
     - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/backend-report/deployment.yaml -n "${K8S_NAMESPACE}"
     
-    # ✅ Backend-report исключён из K8s (деплоится на VM через docker-compose)
-    - echo "⏭️  Skipping backend-report (deploys via docker-compose on VM)"
+    # HPA для backend-report
+    - echo "📈 Applying HPA for backend-report..."
+    - kubectl apply -f kubernetes/backend-report/hpa.yaml -n "${K8S_NAMESPACE}"
     
     # Ingress
     - echo "🌐 Applying Ingress..."
     - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
     
-    # ✅ 3. Ожидание готовности (только для сервисов в K8s)
+    # ✅ 2. Ожидание готовности (для всех сервисов в K8s)
     - echo "⏳ Waiting for deployments to be ready..."
     - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=180s
     - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=180s
+    - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=180s
     
-    # ✅ 4. Финальная проверка
+    # ✅ 3. Финальная проверка
     - echo "🔍 Final status check..."
     - kubectl get pods -n "${K8S_NAMESPACE}" -o wide
-    - kubectl get ingress -n "${K8S_NAMESPACE}"
+    - kubectl get ingress,hpa -n "${K8S_NAMESPACE}"
     
     - echo "✅ Deployment completed successfully!"
-
-# 🔹 Job: Остановка/удаление приложения (для cleanup, вручную)
-stop:k8s:
-  stage: stop
-  image: bitnami/kubectl:latest
-  <<: *kube-setup
-  <<: *kube-cleanup
-  
-  environment:
-    name: production
-    action: stop
-  
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "kubernetes"'
-      when: manual  # Запускается вручную, чтобы случайно не удалить продакшен
-  
-  script:
-    - echo "🛑 Stopping application in ${K8S_NAMESPACE}..."
-    
-    # Удаление в обратном порядке: Ingress → Deployments → Services → Secrets/ConfigMaps
-    - kubectl delete -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
-    - kubectl delete -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
-    - kubectl delete -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
-    - kubectl delete -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
-    - kubectl delete -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
-    - kubectl delete -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
-    - kubectl delete -f kubernetes/backend/secrets.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
-    - kubectl delete -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
-    - kubectl delete -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
-    
-    - echo "✅ Application stopped successfully"

@@ -1,0 +1,11 @@
+# kubernetes/backend-report/configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-report-config
+  namespace: std-046-37
+  labels:
+    app: backend-report
+    component: sausage-store
+
+  _placeholder: "backend-report-config"
