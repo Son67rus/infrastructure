@@ -20,7 +20,7 @@ spec:
       app: backend-report
       component: sausage-store
   template:
-    meta
+    metadata:
       labels:
         app: backend-report
         component: sausage-store
