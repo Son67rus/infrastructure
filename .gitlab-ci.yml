@@ -99,7 +99,7 @@ deploy:k8s:
     url: "https://${APP_DOMAIN}"
   
   rules:
-    - if: '$CI_COMMIT_BRANCH == "kubernetes"'
+    - if: '$CI_COMMIT_BRANCH'
       changes:
         - kubernetes/**/*
   
