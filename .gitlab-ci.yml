@@ -24,11 +24,10 @@ variables:
   before_script:
     - echo "🔐 Setting up kubectl..."
     - mkdir -p ~/.kube
-    - echo "$KUBE_CONFIG" > "${KUBECONFIG}"
+    # ✅ Декодируем base64 перед записью!
+    - echo "$KUBE_CONFIG" | base64 -d > "${KUBECONFIG}"
     - chmod 600 "${KUBECONFIG}"
     - export KUBECONFIG="${KUBECONFIG}"
-    # ✅ Убрали kubectl cluster-info — не требует прав на kube-system
-    # ✅ Проверка подключения будет при первом kubectl apply
     - echo "✅ kubectl configured"
 
 # 🔹 Шаблон: Очистка чувствительных данных
