@@ -107,15 +107,15 @@ deploy:k8s:
     - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
     
     # ✅ 1. Генерация secrets.yaml из template + переменных окружения GitLab
-    - echo "🔐 Generating backend secrets from template..."
-    - |
-      if [ -f "kubernetes/backend/secrets.yaml.template" ]; then
-        envsubst < kubernetes/backend/secrets.yaml.template > kubernetes/backend/secrets.yaml
-        echo "✅ secrets.yaml generated from template"
-      else
-        echo "⚠️  secrets.yaml.template not found, using existing secrets.yaml"
-      fi
-    
+    #- echo "🔐 Generating backend secrets from template..."
+   # - |
+   #   if [ -f "kubernetes/backend/secrets.yaml.template" ]; then
+    #    envsubst < kubernetes/backend/secrets.yaml.template > kubernetes/backend/secrets.yaml
+    #    echo "✅ secrets.yaml generated from template"
+    #  else
+    #    echo "⚠️  secrets.yaml.template not found, using existing secrets.yaml"
+    #  fi
+    - echo "🔐 Using static backend secrets.yaml..."
     # ✅ 2. Применение манифестов в правильном порядке
     # ConfigMaps и Secrets
     - echo "📦 Applying ConfigMaps and Secrets..."
