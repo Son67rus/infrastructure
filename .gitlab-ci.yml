@@ -1,144 +1,160 @@
+# .gitlab-ci.yml
+# Infrastructure repository: Kubernetes manifests deployment
+
 stages:
-  - test
+  - validate
   - deploy
+  - stop
 
-# Тестовая стадия: проверяем, что CI работает и изменения есть
-test:ci:
-  stage: test
-  image: alpine:latest
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "kubernetes"'
-      changes:
-        - kubernetes/**/*
+# ============================================
+# 📦 Global Variables
+# ============================================
+variables:
+  K8S_NAMESPACE: "std-046-37"
+  KUBECONFIG: "${CI_PROJECT_DIR}/kubeconfig"
+  # Domain for Ingress
+  APP_DOMAIN: "std-046-37.k8s.praktikum-services.tech"
+
+# ============================================
+# 🔐 Reusable Templates (DRY Principle)
+# ============================================
+
+# 🔹 Шаблон: Настройка kubectl (подключение к кластеру)
+.kube-setup: &kube-setup
+  before_script:
+    - echo "🔐 Setting up kubectl..."
+    - mkdir -p ~/.kube
+    - echo "$KUBE_CONFIG" > "${KUBECONFIG}"
+    - chmod 600 "${KUBECONFIG}"
+    - export KUBECONFIG="${KUBECONFIG}"
+    # Проверка подключения
+    - kubectl cluster-info
+    - kubectl get namespace "${K8S_NAMESPACE}"
+
+# 🔹 Шаблон: Очистка чувствительных данных
+.kube-cleanup: &kube-cleanup
+  after_script:
+    - echo "🧹 Cleaning up kubeconfig..."
+    - rm -f "${KUBECONFIG}"
+    - unset KUBECONFIG
+    - unset VAULT_ADDR
+    - unset VAULT_TOKEN
+
+# 🔹 Шаблон: Валидация YAML-манифестов
+.validate-manifests: &validate-manifests
   script:
-    - echo "✅ CI Pipeline Started"
-    - echo "🔍 Checking changes in kubernetes/:"
-    - git diff --name-only HEAD~1 HEAD | grep kubernetes/ || echo "No changes detected"
+    - echo "🔍 Validating Kubernetes manifests..."
+    - |
+      for f in kubernetes/*/*.yaml; do
+        if [ -f "$f" ]; then
+          echo "Checking $f..."
+          kubectl apply --dry-run=client -f "$f" -n "${K8S_NAMESPACE}" || exit 1
+        fi
+      done
+    - echo "✅ All manifests valid"
 
-# Основная стадия: деплой в Kubernetes
+# ============================================
+# 🚀 Jobs
+# ============================================
+
+# 🔹 Job: Валидация манифестов (запускается всегда при MR)
+validate:k8s:
+  stage: validate
+  image: bitnami/kubectl:latest
+  <<: *validate-manifests
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "kubernetes"'
+
+# 🔹 Job: Деплой в Kubernetes
 deploy:k8s:
   stage: deploy
-  # ✅ Образ с shell и kubectl
-  image: alpine/k8s:1.28.0
+  image: bitnami/kubectl:latest
+  <<: *kube-setup
+  <<: *kube-cleanup
+  
+  environment:
+    name: production
+    url: "https://${APP_DOMAIN}"
+  
   rules:
     - if: '$CI_COMMIT_BRANCH == "kubernetes"'
       changes:
         - kubernetes/**/*
-  variables:
-    KUBECONFIG: "/tmp/kubeconfig"
-    # Значения переменных K8S_* берутся из GitLab CI/CD Variables
-  environment:
-    name: sausage-store-k8s
-    url: https://std-046-37.k8s.praktikum-services.tech
-    on_stop: stop:k8s
-  before_script:
-    # ✅ Создаём kubeconfig из переменных окружения
-    - |
-      cat > ${KUBECONFIG} << EOF
-      apiVersion: v1
-      kind: Config
-      clusters:
-      - cluster:
-          certificate-authority-data: ${K8S_CA_CRT}
-          server: ${K8S_SERVER}
-        name: yc-cluster
-      users:
-      - name: default
-        user:
-          token: ${K8S_TOKEN}
-      contexts:
-      - context:
-          cluster: yc-cluster
-          namespace: ${K8S_NAMESPACE}
-          user: default
-        name: deploy-context
-      current-context: deploy-context
-      EOF
-    - chmod 600 ${KUBECONFIG}
-    - export KUBECONFIG=${KUBECONFIG}
-    # ✅ Проверка подключения к кластеру
-    - echo "🔗 Connecting to Kubernetes cluster..."
-    - kubectl cluster-info
-    - kubectl get namespace ${K8S_NAMESPACE}
+  
   script:
-    # ✅ Применяем манифесты в правильном порядке
-    - echo "📦 Applying Backend manifests..."
-    - kubectl apply -f kubernetes/backend/configmap.yaml -n ${K8S_NAMESPACE}
-    - kubectl apply -f kubernetes/backend/secrets.yaml -n ${K8S_NAMESPACE}
-    - kubectl apply -f kubernetes/backend/service.yaml -n ${K8S_NAMESPACE}
-    - kubectl apply -f kubernetes/backend/deployment.yaml -n ${K8S_NAMESPACE}
+    - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
     
-    #- echo "📊 Applying Backend-Report manifests..."
-    #- kubectl apply -f kubernetes/backend-report/configmap.yaml -n ${K8S_NAMESPACE}
-    #- kubectl apply -f kubernetes/backend-report/secrets.yaml -n ${K8S_NAMESPACE}
-    #- kubectl apply -f kubernetes/backend-report/deployment.yaml -n ${K8S_NAMESPACE}
+    # ✅ 1. Генерация secrets.yaml из template + переменных окружения GitLab
+    - echo "🔐 Generating backend secrets from template..."
+    - |
+      if [ -f "kubernetes/backend/secrets.yaml.template" ]; then
+        envsubst < kubernetes/backend/secrets.yaml.template > kubernetes/backend/secrets.yaml
+      else
+        echo "⚠️  secrets.yaml.template not found, using existing secrets.yaml"
+      fi
     
-    - echo "🌐 Applying Frontend manifests..."
-    - kubectl apply -f kubernetes/frontend/configmap.yaml -n ${K8S_NAMESPACE}
-    - kubectl apply -f kubernetes/frontend/secrets.yaml -n ${K8S_NAMESPACE}
-    - kubectl apply -f kubernetes/frontend/service.yaml -n ${K8S_NAMESPACE}
-    - kubectl apply -f kubernetes/frontend/deployment.yaml -n ${K8S_NAMESPACE}
-    - kubectl apply -f kubernetes/frontend/ingress.yaml -n ${K8S_NAMESPACE}
-
-     # 🔍 Отладка: смотрим статус подов
-    - echo "🔍 Checking pod status..."
-    - kubectl get pods -n ${K8S_NAMESPACE} -o wide
-    - kubectl describe pod -l app=backend -n ${K8S_NAMESPACE} | head -50
-    - kubectl logs -l app=backend -n ${K8S_NAMESPACE} --tail=50 || echo "No logs yet"
-      
-    # ✅ Ожидаем готовности подов
+    # ✅ 2. Применение манифестов в правильном порядке
+    # ConfigMaps и Secrets
+    - echo "📦 Applying ConfigMaps and Secrets..."
+    - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/backend/secrets.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}"
+    
+    # Services
+    - echo "🔗 Applying Services..."
+    - kubectl apply -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}"
+    
+    # Deployments
+    - echo "📊 Applying Deployments..."
+    - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
+    
+    # Ingress
+    - echo "🌐 Applying Ingress..."
+    - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
+    
+    # ✅ 3. Ожидание готовности (только для сервисов в K8s)
     - echo "⏳ Waiting for deployments to be ready..."
-    - kubectl rollout status deployment/backend -n ${K8S_NAMESPACE} --timeout=180s
-    #- kubectl rollout status deployment/backend-report -n ${K8S_NAMESPACE} --timeout=180s
-    - kubectl rollout status deployment/frontend -n ${K8S_NAMESPACE} --timeout=180s
+    - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=180s
+    - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=180s
     
-    # ✅ Вывод информации об Ingress
-    - echo "🔍 Ingress status:"
-    - kubectl get ingress -n ${K8S_NAMESPACE} -o wide
-  after_script:
-    # ✅ Удаляем kubeconfig после выполнения
-    - echo "🧹 Cleaning up kubeconfig..."
-    - rm -f ${KUBECONFIG}
-    - unset KUBECONFIG
+    # ✅ 4. Финальная проверка
+    - echo "🔍 Final status check..."
+    - kubectl get pods -n "${K8S_NAMESPACE}" -o wide
+    - kubectl get ingress -n "${K8S_NAMESPACE}"
+    
+    - echo "✅ Deployment completed successfully!"
 
-# Остановка окружения (ручной запуск)
+# 🔹 Job: Остановка/удаление приложения (для cleanup)
 stop:k8s:
-  stage: deploy
-  image: alpine/k8s:1.28.0
-  variables:
-    KUBECONFIG: "/tmp/kubeconfig"
+  stage: stop
+  image: bitnami/kubectl:latest
+  <<: *kube-setup
+  <<: *kube-cleanup
+  
+  environment:
+    name: production
+    action: stop
+  
   rules:
     - if: '$CI_COMMIT_BRANCH == "kubernetes"'
-      when: manual
-  environment:
-    name: sausage-store-k8s
-    action: stop
-  before_script:
-    - |
-      cat > ${KUBECONFIG} << EOF
-      apiVersion: v1
-      kind: Config
-      clusters:
-      - cluster:
-          certificate-authority-data: ${K8S_CA_CRT}
-          server: ${K8S_SERVER}
-        name: yc-cluster
-      users:
-      - name: default
-        user:
-          token: ${K8S_TOKEN}
-      contexts:
-      - context:
-          cluster: yc-cluster
-          namespace: ${K8S_NAMESPACE}
-          user: default
-        name: deploy-context
-      current-context: deploy-context
-      EOF
-    - chmod 600 ${KUBECONFIG}
-    - export KUBECONFIG=${KUBECONFIG}
+      when: manual  # Запускается вручную, чтобы случайно не удалить продакшен
+  
   script:
-    - echo "🛑 Stopping environment..."
-    - kubectl delete -f kubernetes/ -n ${K8S_NAMESPACE} --ignore-not-found=true
-  after_script:
-    - rm -f ${KUBECONFIG}
+    - echo "🛑 Stopping application in ${K8S_NAMESPACE}..."
+    
+    # Удаление в обратном порядке: Ingress → Deployments → Services → Secrets/ConfigMaps
+    - kubectl delete -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
+    - kubectl delete -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
+    - kubectl delete -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
+    - kubectl delete -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
+    - kubectl delete -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
+    - kubectl delete -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
+    - kubectl delete -f kubernetes/backend/secrets.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
+    - kubectl delete -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
+    - kubectl delete -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}" --ignore-not-found=true
+    
+    - echo "✅ Application stopped successfully"

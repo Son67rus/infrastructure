@@ -1,24 +1,22 @@
-# Stage 1: Build
-FROM node:16 as build
-
+# frontend/Dockerfile
+FROM node:16 AS builder
 WORKDIR /app
 
-# Копируем package files
+# 1. Копируем manifest'ы для кэширования зависимостей
 COPY package*.json ./
 
-# Устанавливаем зависимости и собираем проект
-RUN npm ci && npm run build
+# 2. Устанавливаем зависимости (кешируется, если package*.json не менялись)
+RUN npm ci
 
-# Stage 2: Serve
-FROM nginx:latest
+# 3. Копируем исходный код
+COPY . .
 
-# Копируем конфиг Nginx (будет добавлен через ConfigMap, но можно и сюда)
-# В данном случае мы будем монтировать конфиг через K8s ConfigMap, 
-# но статические файлы копируем сюда.
-COPY --from=build /app/build /usr/share/nginx/html
+# 4. Собираем проект
+RUN npm run build
 
-# EXPOSE 8080 указан в задании, хотя стандартный nginx 80. 
-# Будем слушать 8080 в конфиге.
+# 5. Финальный образ
+FROM nginx:alpine
+COPY --from=builder /app/dist /usr/share/nginx/html
+# ✅ Если используете custom nginx.conf из K8s ConfigMap — не копируем его сюда
 EXPOSE 8080
-
 CMD ["nginx", "-g", "daemon off;"]
