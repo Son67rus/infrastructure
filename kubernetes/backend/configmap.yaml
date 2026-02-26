@@ -3,8 +3,5 @@ kind: ConfigMap
 metadata:
   name: backend-config
   namespace: std-046-37
-  labels:
-    app: backend
-    component: sausage-store
 data:
   _placeholder: "backend-config"
