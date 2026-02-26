@@ -63,8 +63,25 @@ variables:
 # 🔹 Job: Валидация манифестов (оффлайн, без API доступа)
 validate:k8s:
   stage: validate
-  image: python:3.11-alpine
-  <<: *validate-manifests
+  image: alpine:latest
+  script:
+    - echo "🔍 Validating Kubernetes manifests..."
+    - |
+      for f in kubernetes/*/*.yaml; do
+        if [ -f "$f" ] && [ -s "$f" ]; then
+          # Проверка на наличие обязательных полей Kubernetes
+          if grep -q "^apiVersion:" "$f" && grep -q "^kind:" "$f" && grep -q "^metadata:" "$f"; then
+            echo "✅ $f"
+          else
+            echo "❌ $f missing required Kubernetes fields"
+            exit 1
+          fi
+        else
+          echo "❌ $f missing or empty"
+          exit 1
+        fi
+      done
+    - echo "✅ All manifests passed validation"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "kubernetes"'
