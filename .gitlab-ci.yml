@@ -72,7 +72,6 @@ deploy:k8s:
     
     # 🔐 Создание Secret backend-secrets (base64-способ)
     - echo "🔐 Creating backend-secrets from CI variables..."
-    - echo "🔍 DEBUG: SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL:0:40}..."
     - |
       JDBC_B64=$(echo -n "${SPRING_DATASOURCE_URL}" | base64 -w0)
       PGUSER_B64=$(echo -n "${POSTGRES_USER}" | base64 -w0)
@@ -97,8 +96,7 @@ deploy:k8s:
       EOF
     
     # 🔐 Создание Secret backend-report-secrets (base64-способ)
-    - echo "🔐 Creating backend-report-secrets from CI variables..."
-    - echo "🔍 DEBUG: SPRING_DATA_MONGODB_URI=${SPRING_DATA_MONGODB_URI:0:40}..."
+    - echo "🔐 Creating backend-report-secrets from CI variables...
     - |
       MONGODB_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
       cat <<EOF | kubectl apply -f -
