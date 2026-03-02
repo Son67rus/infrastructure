@@ -105,6 +105,10 @@ deploy:k8s:
   
   script:
     - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
+
+    - export IMAGE_TAG="${CI_COMMIT_SHORT_SHA:-latest}"
+    - sed -i "s|sausage-backend:.*|sausage-backend:${IMAGE_TAG}|g" kubernetes/backend/deployment.yaml
+    - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
     
     # ✅ 1. Применение манифестов в правильном порядке
     - echo "📦 Applying ConfigMaps and Secrets..."
