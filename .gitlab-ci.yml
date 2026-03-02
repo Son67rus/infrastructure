@@ -6,17 +6,10 @@ stages:
   - deploy
   - stop
 
-# ============================================
-# 📦 Global Variables
-# ============================================
 variables:
   K8S_NAMESPACE: "std-046-37"
   KUBECONFIG: "${CI_PROJECT_DIR}/kubeconfig"
   APP_DOMAIN: "std-046-37.k8s.praktikum-services.tech"
-
-# ============================================
-# 🔐 Reusable Templates
-# ============================================
 
 .kube-setup: &kube-setup
   before_script:
@@ -34,10 +27,6 @@ variables:
     - unset KUBECONFIG
     - unset VAULT_ADDR
     - unset VAULT_TOKEN
-
-# ============================================
-# 🚀 Jobs
-# ============================================
 
 validate:k8s:
   stage: validate
@@ -71,7 +60,7 @@ deploy:k8s:
     - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
     
     # 🔐 Создание Secret backend-secrets (base64-способ)
-    - echo "🔐 Creating backend-secrets from CI variables..."
+    - echo "🔐 Creating backend-secrets from CI variables...
     - |
       JDBC_B64=$(echo -n "${SPRING_DATASOURCE_URL}" | base64 -w0)
       PGUSER_B64=$(echo -n "${POSTGRES_USER}" | base64 -w0)
@@ -171,12 +160,4 @@ deploy:k8s:
     # ✅ Финальная валидация
     - echo "🔍 Final validation..."
     - |
-      READY=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o jsonpath='{.items[0].status.containerStatuses[0].ready}' 2>/dev/null || echo "false")
-      if [ "$READY" = "true" ]; then
-        echo "✅ Backend is ready"
-      else
-        echo "❌ Backend not ready (ready=$READY)"
-        exit 1
-      fi
-    - kubectl get hpa,vpa -n "${K8S_NAMESPACE}" 2>/dev/null || echo "⚠️ HPA/VPA check skipped"
-    - echo "✅ Deployment completed successfully!"
+      READY=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o jsonpath='{.items[0].status.containerStatuses[
