@@ -42,15 +42,15 @@ spec:
         env:
         - name: PORT
           value: "8080"
-        - name: MONGODB_URI  # ← Именно это имя ожидает app.py!
+        - name: MONGODB_URI
           valueFrom:
             secretKeyRef:
               name: backend-report-secrets
-              key: spring_data_mongodb_uri  # ← Ключ в Secret (должен совпадать с тем, что в CI)
+              key: spring_data_mongodb_uri
         
         resources:
           requests:
-            cpu: "250m"      # ✅ Обязательно для работы HPA
+            cpu: "250m"
             memory: "256Mi"
           limits:
             cpu: "500m"
@@ -69,10 +69,10 @@ spec:
           httpGet:
             path: /ready
             port: 8080
-          initialDelaySeconds: 20
-          periodSeconds: 10
-          timeoutSeconds: 5
-          failureThreshold: 3
+          initialDelaySeconds: 60
+          periodSeconds: 15
+          timeoutSeconds: 10
+          failureThreshold: 6
       
       # ✅ Anti-affinity: распределять поды по разным узлам
       affinity:

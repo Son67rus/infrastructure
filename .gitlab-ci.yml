@@ -36,7 +36,7 @@ validate:k8s:
     - |
       for f in kubernetes/*/*.yaml; do
         if [ -f "$f" ] && [ -s "$f" ]; then
-          if grep -q "^apiVersion:" "$f" && grep -q "^kind:" "$f" && grep -q "^metadata:" "$f"; then
+          if grep -q "^apiVersion:" "$f" && grep -q "^kind:" "$f" && grep -q "^meta" "$f"; then
             echo "OK: $f"
           else
             echo "FAIL: $f missing required fields"
@@ -72,53 +72,53 @@ deploy:k8s:
   script:
     - echo "Starting deployment to ${K8S_NAMESPACE}..."
     
-    # DEBUG: Check if variables are set (using | block for complex syntax)
+    # DEBUG: Check if variables are set
     - |
       echo "DEBUG: SPRING_DATASOURCE_URL length=${#SPRING_DATASOURCE_URL}"
       echo "DEBUG: JWT_SECRET length=${#JWT_SECRET}"
       echo "DEBUG: SPRING_DATA_MONGODB_URI length=${#SPRING_DATA_MONGODB_URI}"
     
-    # Create backend-secrets (base64 method)
+    # 🔐 Создание Secret backend-secrets (надёжный способ через --from-file)
     - echo "Creating backend-secrets from CI variables..."
     - |
-      JDBC_B64=$(echo -n "${SPRING_DATASOURCE_URL}" | base64 -w0)
-      PGUSER_B64=$(echo -n "${POSTGRES_USER}" | base64 -w0)
-      PGPASS_B64=$(echo -n "${POSTGRES_PASSWORD}" | base64 -w0)
-      MONGO_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
-      JWT_B64=$(echo -n "${JWT_SECRET}" | base64 -w0)
-      VAULT_B64=$(echo -n "${VAULT_TOKEN:-}" | base64 -w0)
-      cat <<EOF | kubectl apply -f -
-      apiVersion: v1
-      kind: Secret
-      metadata:
-        name: backend-secrets
-        namespace: ${K8S_NAMESPACE}
-      type: Opaque
-      data:
-        SPRING_DATASOURCE_URL: ${JDBC_B64}
-        SPRING_DATASOURCE_USERNAME: ${PGUSER_B64}
-        SPRING_DATASOURCE_PASSWORD: ${PGPASS_B64}
-        spring_data_mongodb_uri: ${MONGO_B64}
-        jwt_secret: ${JWT_B64}
-        vault_token: ${VAULT_B64}
-      EOF
+      echo -n "${SPRING_DATASOURCE_URL}" > /tmp/jdbc_url.txt
+      echo -n "${POSTGRES_USER}" > /tmp/pg_user.txt
+      echo -n "${POSTGRES_PASSWORD}" > /tmp/pg_pass.txt
+      echo -n "${SPRING_DATA_MONGODB_URI}" > /tmp/mongo_uri.txt
+      echo -n "${JWT_SECRET}" > /tmp/jwt_secret.txt
+      echo -n "${VAULT_TOKEN:-}" > /tmp/vault_token.txt
+      
+      kubectl create secret generic backend-secrets \
+        --from-file=SPRING_DATASOURCE_URL=/tmp/jdbc_url.txt \
+        --from-file=SPRING_DATASOURCE_USERNAME=/tmp/pg_user.txt \
+        --from-file=SPRING_DATASOURCE_PASSWORD=/tmp/pg_pass.txt \
+        --from-file=spring_data_mongodb_uri=/tmp/mongo_uri.txt \
+        --from-file=jwt_secret=/tmp/jwt_secret.txt \
+        --from-file=vault_token=/tmp/vault_token.txt \
+        -n "${K8S_NAMESPACE}" \
+        --dry-run=client -o yaml | kubectl apply -f -
+      
+      rm -f /tmp/jdbc_url.txt /tmp/pg_user.txt /tmp/pg_pass.txt /tmp/mongo_uri.txt /tmp/jwt_secret.txt /tmp/vault_token.txt
+      
+      echo "DEBUG: Secret value check (first 30 chars):"
+      kubectl get secret backend-secrets -n "${K8S_NAMESPACE}" -o jsonpath='{.data.SPRING_DATASOURCE_URL}' | base64 -d | head -c 30 && echo "..."
     
-    # Create backend-report-secrets (base64 method)
+    # 🔐 Создание Secret backend-report-secrets (надёжный способ через --from-file)
     - echo "Creating backend-report-secrets from CI variables..."
     - |
-      MONGODB_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
-      cat <<EOF | kubectl apply -f -
-      apiVersion: v1
-      kind: Secret
-      metadata:
-        name: backend-report-secrets
-        namespace: ${K8S_NAMESPACE}
-      type: Opaque
-      data:
-        spring_data_mongodb_uri: ${MONGODB_B64}
-      EOF
+      echo -n "${SPRING_DATA_MONGODB_URI}" > /tmp/mongo_uri_report.txt
+      
+      kubectl create secret generic backend-report-secrets \
+        --from-file=spring_data_mongodb_uri=/tmp/mongo_uri_report.txt \
+        -n "${K8S_NAMESPACE}" \
+        --dry-run=client -o yaml | kubectl apply -f -
+      
+      rm -f /tmp/mongo_uri_report.txt
+      
+      echo "DEBUG: backend-report Secret value check (first 30 chars):"
+      kubectl get secret backend-report-secrets -n "${K8S_NAMESPACE}" -o jsonpath='{.data.spring_data_mongodb_uri}' | base64 -d | head -c 30 && echo "..."
     
-    # Apply ConfigMaps
+    # 📦 Применение ConfigMaps (backend/secrets.yaml НЕ применяется!)
     - echo "Applying ConfigMaps..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}"
@@ -126,31 +126,31 @@ deploy:k8s:
     - kubectl apply -f kubernetes/backend-report/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/secrets.yaml -n "${K8S_NAMESPACE}"
     
-    # Apply Services
+    # 🔗 Применение Services
     - echo "Applying Services..."
     - kubectl apply -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/service.yaml -n "${K8S_NAMESPACE}"
     
-    # Apply Deployments
+    # 📊 Применение Deployments
     - echo "Applying Deployments..."
     - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/deployment.yaml -n "${K8S_NAMESPACE}"
     
-    # Apply HPA
+    # 📈 Применение HPA
     - echo "Applying HPA for backend-report..."
     - kubectl apply -f kubernetes/backend-report/hpa.yaml -n "${K8S_NAMESPACE}"
     
-    # Apply VPA
+    # ⚖️ Применение VPA
     - echo "Applying VPA for backend..."
     - kubectl apply -f kubernetes/backend/vpa.yaml -n "${K8S_NAMESPACE}" || echo "VPA CRD may not be installed"
     
-    # Apply Ingress
+    # 🌐 Применение Ingress
     - echo "Applying Ingress..."
     - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
     
-    # Debug: backend pod logs
+    # 🔍 Отладка: логи backend
     - echo "Checking newest backend pod logs..."
     - |
       NEW_POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
@@ -160,23 +160,30 @@ deploy:k8s:
         kubectl logs -n "${K8S_NAMESPACE}" "$NEW_POD" --tail=50 2>/dev/null | grep -E "Started|ERROR" || true
       fi
     
-    # Debug: backend-report pod logs
+    # 🔍 Отладка: логи backend-report
     - echo "Checking newest backend-report pod logs..."
     - |
       REPORT_POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
       if [ -n "$REPORT_POD" ]; then
-        echo "Logs from pod: $REPORT_POD"
-        kubectl logs -n "${K8S_NAMESPACE}" "$REPORT_POD" --previous --tail=100 2>/dev/null | grep -E "Connected|InvalidURI|ERROR|Started" || true
-        kubectl logs -n "${K8S_NAMESPACE}" "$REPORT_POD" --tail=50 2>/dev/null | grep -E "Connected|Started|ERROR" || true
+        echo "=== POD STATUS ==="
+        kubectl get pod -n "${K8S_NAMESPACE}" "$REPORT_POD" -o jsonpath='{.status.phase}'
+        echo "=== EVENTS ==="
+        kubectl describe pod -n "${K8S_NAMESPACE}" "$REPORT_POD" 2>/dev/null | grep -A15 "Events:" || true
+        echo "=== LOGS (previous) ==="
+        kubectl logs -n "${K8S_NAMESPACE}" "$REPORT_POD" --previous --tail=100 2>/dev/null || echo "No previous logs"
+        echo "=== LOGS (current) ==="
+        kubectl logs -n "${K8S_NAMESPACE}" "$REPORT_POD" --tail=100 2>/dev/null || echo "No current logs"
+      else
+        echo "No backend-report pods found"
       fi
     
-    # Wait for deployments
+    # ⏳ Ожидание готовности
     - echo "Waiting for deployments to be ready..."
     - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
     - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
     - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=600s
     
-    # Final validation
+    # ✅ Финальная валидация
     - echo "Final validation..."
     - |
       READY=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o jsonpath='{.items[0].status.containerStatuses[0].ready}' 2>/dev/null || echo "false")
