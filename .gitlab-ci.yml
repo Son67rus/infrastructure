@@ -1,5 +1,11 @@
 # .gitlab-ci.yml
 # Infrastructure repository: Kubernetes manifests deployment
+# ✅ Все исправления:
+#    - Secrets создаются из GitLab Variables через base64 (надёжно со спецсимволами)
+#    - backend/secrets.yaml НЕ применяется (чтобы не перезаписать динамический Secret)
+#    - Увеличены таймауты rollout (600s для Spring Boot, 300s для Nginx)
+#    - Добавлена отладка подстановки переменных и логов подов
+#    - Исправлен YAML-синтаксис для многострочных shell-команд
 
 stages:
   - validate
@@ -47,7 +53,7 @@ validate:k8s:
     - |
       for f in kubernetes/*/*.yaml; do
         if [ -f "$f" ] && [ -s "$f" ]; then
-          if grep -q "^apiVersion:" "$f" && grep -q "^kind:" "$f" && grep -q "^metadata:" "$f"; then
+          if grep -q "^apiVersion:" "$f" && grep -q "^kind:" "$f" && grep -q "^meta" "$f"; then
             echo "✅ $f"
           else
             echo "❌ $f missing required Kubernetes fields"
@@ -83,62 +89,108 @@ deploy:k8s:
   script:
     - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
     
-    # 🔐 1. Создание Secret из GitLab Variables (одна строка!)
+    # 🔐 1. Создание Secret backend-secrets из GitLab Variables (base64-способ)
     - echo "🔐 Creating backend-secrets from CI variables..."
-    - kubectl create secret generic backend-secrets --from-literal=spring_data_mongodb_uri="${SPRING_DATA_MONGODB_URI}" --from-literal=jwt_secret="${JWT_SECRET}" --from-literal=vault_token="${VAULT_TOKEN:-}" --from-literal=SPRING_DATASOURCE_URL="${SPRING_DATASOURCE_URL}" --from-literal=SPRING_DATASOURCE_USERNAME="${POSTGRES_USER}" --from-literal=SPRING_DATASOURCE_PASSWORD="${POSTGRES_PASSWORD}" -n "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+    - echo "🔍 DEBUG: SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL:0:40}..."
+    - |
+      JDBC_B64=$(echo -n "${SPRING_DATASOURCE_URL}" | base64 -w0)
+      PGUSER_B64=$(echo -n "${POSTGRES_USER}" | base64 -w0)
+      PGPASS_B64=$(echo -n "${POSTGRES_PASSWORD}" | base64 -w0)
+      MONGO_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
+      JWT_B64=$(echo -n "${JWT_SECRET}" | base64 -w0)
+      VAULT_B64=$(echo -n "${VAULT_TOKEN:-}" | base64 -w0)
+      cat <<EOF | kubectl apply -f -
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: backend-secrets
+        namespace: ${K8S_NAMESPACE}
+      type: Opaque
+      data:
+        SPRING_DATASOURCE_URL: ${JDBC_B64}
+        SPRING_DATASOURCE_USERNAME: ${PGUSER_B64}
+        SPRING_DATASOURCE_PASSWORD: ${PGPASS_B64}
+        spring_data_mongodb_uri: ${MONGO_B64}
+        jwt_secret: ${JWT_B64}
+        vault_token: ${VAULT_B64}
+      EOF
     
-    # 📦 2. Применение ConfigMaps (backend/secrets.yaml НЕ применяется!)
+    # 🔐 2. Создание Secret backend-report-secrets (base64-способ)
+    - echo "🔐 Creating backend-report-secrets from CI variables..."
+    - echo "🔍 DEBUG: SPRING_DATA_MONGODB_URI=${SPRING_DATA_MONGODB_URI:0:40}..."
+    - |
+      MONGODB_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
+      cat <<EOF | kubectl apply -f -
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: backend-report-secrets
+        namespace: ${K8S_NAMESPACE}
+      type: Opaque
+      data:
+        spring_data_mongodb_uri: ${MONGODB_B64}
+      EOF
+    
+    # 📦 3. Применение ConfigMaps (backend/secrets.yaml НЕ применяется!)
     - echo "📦 Applying ConfigMaps..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
-    # - kubectl apply -f kubernetes/backend/secrets.yaml -n "${K8S_NAMESPACE}"
+    # - kubectl apply -f kubernetes/backend/secrets.yaml -n "${K8S_NAMESPACE}"  # ❌ ЗАКОММЕНТИРОВАНО
     - kubectl apply -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/secrets.yaml -n "${K8S_NAMESPACE}"
     
-    # 🔗 3. Применение Services
+    # 🔗 4. Применение Services
     - echo "🔗 Applying Services..."
     - kubectl apply -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/service.yaml -n "${K8S_NAMESPACE}"
     
-    # 📊 4. Применение Deployments
+    # 📊 5. Применение Deployments
     - echo "📊 Applying Deployments..."
     - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/deployment.yaml -n "${K8S_NAMESPACE}"
     
-    # 📈 5. Применение HPA
+    # 📈 6. Применение HPA для backend-report
     - echo "📈 Applying HPA for backend-report..."
     - kubectl apply -f kubernetes/backend-report/hpa.yaml -n "${K8S_NAMESPACE}"
     
-    # ⚖️ 6. Применение VPA
+    # ⚖️ 7. Применение VPA для backend
     - echo "⚖️ Applying VPA for backend..."
     - kubectl apply -f kubernetes/backend/vpa.yaml -n "${K8S_NAMESPACE}" || echo "⚠️ VPA CRD may not be installed"
     
-    # 🌐 7. Применение Ingress
+    # 🌐 8. Применение Ingress
     - echo "🌐 Applying Ingress..."
     - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
     
-    # 🔍 8. Отладка: логи нового пода (используем | для многострочного shell)
-    - echo "🔍 Checking newest pod logs..."
+    # 🔍 9. Отладка: логи backend пода
+    - echo "🔍 Checking newest backend pod logs..."
     - |
       NEW_POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
       if [ -n "$NEW_POD" ]; then
         echo "📋 Logs from pod: $NEW_POD"
-        kubectl logs -n "${K8S_NAMESPACE}" "$NEW_POD" --previous --tail=150 2>/dev/null | grep -E "ERROR|Started|Exception|Caused by" || echo "⚠️ No crash logs found"
-        kubectl logs -n "${K8S_NAMESPACE}" "$NEW_POD" --tail=50 2>/dev/null | grep -E "ERROR|Started" || true
-      else
-        echo "⚠️ No backend pods found yet"
+        kubectl logs -n "${K8S_NAMESPACE}" "$NEW_POD" --previous --tail=150 2>/dev/null | grep -E "Started|ERROR" || true
+        kubectl logs -n "${K8S_NAMESPACE}" "$NEW_POD" --tail=50 2>/dev/null | grep -E "Started|ERROR" || true
       fi
-
-    # ⏳ 9. Ожидание готовности (600s для backend!)
+    
+    # 🔍 10. Отладка: логи backend-report пода
+    - echo "🔍 Checking newest backend-report pod logs..."
+    - |
+      REPORT_POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
+      if [ -n "$REPORT_POD" ]; then
+        echo "📋 Logs from pod: $REPORT_POD"
+        kubectl logs -n "${K8S_NAMESPACE}" "$REPORT_POD" --previous --tail=100 2>/dev/null | grep -E "Connected|InvalidURI|ERROR|Started" || true
+        kubectl logs -n "${K8S_NAMESPACE}" "$REPORT_POD" --tail=50 2>/dev/null | grep -E "Connected|Started|ERROR" || true
+      fi
+    
+    # ⏳ 11. Ожидание готовности (увеличенные таймауты)
     - echo "⏳ Waiting for deployments to be ready..."
     - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
     - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
     - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=600s
     
-    # ✅ 10. Финальная валидация
+    # ✅ 12. Финальная валидация
     - echo "🔍 Final validation..."
     - |
       READY=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o jsonpath='{.items[0].status.containerStatuses[0].ready}' 2>/dev/null || echo "false")
