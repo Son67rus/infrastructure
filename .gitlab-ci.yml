@@ -109,6 +109,19 @@ deploy:k8s:
     #- export IMAGE_TAG="${CI_COMMIT_SHORT_SHA:-latest}"
     #- sed -i "s|sausage-backend:.*|sausage-backend:${IMAGE_TAG}|g" kubernetes/backend/deployment.yaml
     - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
+
+    # 🔐 Создание Secret backend-secrets из GitLab Variables
+# Секреты не хранятся в репозитории — только в защищённых CI/CD Variables
+    - echo "🔐 Creating backend-secrets from CI variables..."
+    - kubectl create secret generic backend-secrets \
+      --from-literal=spring_data_mongodb_uri="${SPRING_DATA_MONGODB_URI}" \
+      --from-literal=jwt_secret="${JWT_SECRET}" \
+      --from-literal=vault_token="${VAULT_TOKEN:-}" \
+      --from-literal=SPRING_DATASOURCE_URL="${SPRING_DATASOURCE_URL}" \
+      --from-literal=SPRING_DATASOURCE_USERNAME="${POSTGRES_USER}" \
+      --from-literal=SPRING_DATASOURCE_PASSWORD="${POSTGRES_PASSWORD}" \
+      -n "${K8S_NAMESPACE}" \
+      --dry-run=client -o yaml | kubectl apply -f -
     
     # ✅ 1. Применение манифестов в правильном порядке
     - echo "📦 Applying ConfigMaps and Secrets..."
