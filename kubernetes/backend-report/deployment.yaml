@@ -40,38 +40,41 @@ spec:
                   values:
                   - backend-report
               topologyKey: kubernetes.io/hostname
-      containers:
-      - name: backend-report
-        image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend-report:latest
-        imagePullPolicy: Always
-        ports:
-        - containerPort: 8080
-          name: http
-        
-        resources:
-          requests:
-            cpu: "250m"
-            memory: "256Mi"
-          limits:
-            cpu: "500m"
-            memory: "512Mi"
-        env:
-        - name: PORT
-          value: "8080"
-        - name: SPRING_DATA_MONGODB_URI
-          valueFrom:
-            secretKeyRef:
-              name: backend-report-secrets
-              key: spring_data_mongodb_uri
-        livenessProbe:
-          httpGet:
-            path: /health
-            port: 8080
-          initialDelaySeconds: 30
-          periodSeconds: 10
-        readinessProbe:
-          httpGet:
-            path: /health
-            port: 8080
-          initialDelaySeconds: 10
-          periodSeconds: 5
+  containers:
+    - name: backend-report
+  image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend-report:latest
+  ports:
+  - containerPort: 8080
+    name: http
+  
+  # ✅ Правильные env-переменные для Python-приложения
+  env:
+  - name: PORT
+    value: "8080"
+  - name: MONGODB_URI  # ← Именно это имя ожидает app.py!
+    valueFrom:
+      secretKeyRef:
+        name: backend-report-secrets
+        key: spring_data_mongodb_uri  # ← Должен совпадать с ключом в Secret
+  
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+  
+  # ✅ Probes (увеличенные таймауты для Python)
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: 8080
+    initialDelaySeconds: 30
+    periodSeconds: 20
+  readinessProbe:
+    httpGet:
+      path: /ready
+      port: 8080
+    initialDelaySeconds: 20
+    periodSeconds: 10
