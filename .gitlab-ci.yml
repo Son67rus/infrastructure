@@ -13,16 +13,16 @@ variables:
 
 .kube-setup: &kube-setup
   before_script:
-    - echo "🔐 Setting up kubectl..."
+    - echo "Setting up kubectl..."
     - mkdir -p ~/.kube
     - echo "$KUBE_CONFIG" | base64 -d > "${KUBECONFIG}"
     - chmod 600 "${KUBECONFIG}"
     - export KUBECONFIG="${KUBECONFIG}"
-    - echo "✅ kubectl configured"
+    - echo "kubectl configured"
 
 .kube-cleanup: &kube-cleanup
   after_script:
-    - echo "🧹 Cleaning up kubeconfig..."
+    - echo "Cleaning up kubeconfig..."
     - rm -f "${KUBECONFIG}"
     - unset KUBECONFIG
     - unset VAULT_ADDR
@@ -32,9 +32,22 @@ validate:k8s:
   stage: validate
   image: alpine:latest
   script:
-    - echo "🔍 Validating Kubernetes manifests..."
-    - for f in kubernetes/*/*.yaml; do if [ -f "$f" ] && [ -s "$f" ]; then if grep -q "^apiVersion:" "$f" && grep -q "^kind:" "$f" && grep -q "^meta" "$f"; then echo "✅ $f"; else echo "❌ $f missing required Kubernetes fields"; exit 1; fi; else echo "❌ $f missing or empty"; exit 1; fi; done
-    - echo "✅ All manifests passed validation"
+    - echo "Validating Kubernetes manifests..."
+    - |
+      for f in kubernetes/*/*.yaml; do
+        if [ -f "$f" ] && [ -s "$f" ]; then
+          if grep -q "^apiVersion:" "$f" && grep -q "^kind:" "$f" && grep -q "^metadata:" "$f"; then
+            echo "OK: $f"
+          else
+            echo "FAIL: $f missing required fields"
+            exit 1
+          fi
+        else
+          echo "FAIL: $f missing or empty"
+          exit 1
+        fi
+      done
+    - echo "All manifests passed validation"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "kubernetes-deployment"'
@@ -57,10 +70,16 @@ deploy:k8s:
         - kubernetes/**/*
   
   script:
-    - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
+    - echo "Starting deployment to ${K8S_NAMESPACE}..."
     
-    # 🔐 Создание Secret backend-secrets (base64-способ)
-    - echo "🔐 Creating backend-secrets from CI variables...
+    # DEBUG: Check if variables are set (using | block for complex syntax)
+    - |
+      echo "DEBUG: SPRING_DATASOURCE_URL length=${#SPRING_DATASOURCE_URL}"
+      echo "DEBUG: JWT_SECRET length=${#JWT_SECRET}"
+      echo "DEBUG: SPRING_DATA_MONGODB_URI length=${#SPRING_DATA_MONGODB_URI}"
+    
+    # Create backend-secrets (base64 method)
+    - echo "Creating backend-secrets from CI variables..."
     - |
       JDBC_B64=$(echo -n "${SPRING_DATASOURCE_URL}" | base64 -w0)
       PGUSER_B64=$(echo -n "${POSTGRES_USER}" | base64 -w0)
@@ -84,8 +103,8 @@ deploy:k8s:
         vault_token: ${VAULT_B64}
       EOF
     
-    # 🔐 Создание Secret backend-report-secrets (base64-способ)
-    - echo "🔐 Creating backend-report-secrets from CI variables...
+    # Create backend-report-secrets (base64 method)
+    - echo "Creating backend-report-secrets from CI variables..."
     - |
       MONGODB_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
       cat <<EOF | kubectl apply -f -
@@ -99,65 +118,73 @@ deploy:k8s:
         spring_data_mongodb_uri: ${MONGODB_B64}
       EOF
     
-    # 📦 Применение ConfigMaps
-    - echo "📦 Applying ConfigMaps..."
+    # Apply ConfigMaps
+    - echo "Applying ConfigMaps..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/secrets.yaml -n "${K8S_NAMESPACE}"
     
-    # 🔗 Применение Services
-    - echo "🔗 Applying Services..."
+    # Apply Services
+    - echo "Applying Services..."
     - kubectl apply -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/service.yaml -n "${K8S_NAMESPACE}"
     
-    # 📊 Применение Deployments
-    - echo "📊 Applying Deployments..."
+    # Apply Deployments
+    - echo "Applying Deployments..."
     - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/deployment.yaml -n "${K8S_NAMESPACE}"
     
-    # 📈 Применение HPA
-    - echo "📈 Applying HPA for backend-report..."
+    # Apply HPA
+    - echo "Applying HPA for backend-report..."
     - kubectl apply -f kubernetes/backend-report/hpa.yaml -n "${K8S_NAMESPACE}"
     
-    # ⚖️ Применение VPA
-    - echo "⚖️ Applying VPA for backend..."
-    - kubectl apply -f kubernetes/backend/vpa.yaml -n "${K8S_NAMESPACE}" || echo "⚠️ VPA CRD may not be installed"
+    # Apply VPA
+    - echo "Applying VPA for backend..."
+    - kubectl apply -f kubernetes/backend/vpa.yaml -n "${K8S_NAMESPACE}" || echo "VPA CRD may not be installed"
     
-    # 🌐 Применение Ingress
-    - echo "🌐 Applying Ingress..."
+    # Apply Ingress
+    - echo "Applying Ingress..."
     - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
     
-    # 🔍 Отладка: логи backend
-    - echo "🔍 Checking newest backend pod logs..."
+    # Debug: backend pod logs
+    - echo "Checking newest backend pod logs..."
     - |
       NEW_POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
       if [ -n "$NEW_POD" ]; then
-        echo "📋 Logs from pod: $NEW_POD"
+        echo "Logs from pod: $NEW_POD"
         kubectl logs -n "${K8S_NAMESPACE}" "$NEW_POD" --previous --tail=150 2>/dev/null | grep -E "Started|ERROR" || true
         kubectl logs -n "${K8S_NAMESPACE}" "$NEW_POD" --tail=50 2>/dev/null | grep -E "Started|ERROR" || true
       fi
     
-    # 🔍 Отладка: логи backend-report
-    - echo "🔍 Checking newest backend-report pod logs..."
+    # Debug: backend-report pod logs
+    - echo "Checking newest backend-report pod logs..."
     - |
       REPORT_POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
       if [ -n "$REPORT_POD" ]; then
-        echo "📋 Logs from pod: $REPORT_POD"
+        echo "Logs from pod: $REPORT_POD"
         kubectl logs -n "${K8S_NAMESPACE}" "$REPORT_POD" --previous --tail=100 2>/dev/null | grep -E "Connected|InvalidURI|ERROR|Started" || true
         kubectl logs -n "${K8S_NAMESPACE}" "$REPORT_POD" --tail=50 2>/dev/null | grep -E "Connected|Started|ERROR" || true
       fi
     
-    # ⏳ Ожидание готовности
-    - echo "⏳ Waiting for deployments to be ready..."
+    # Wait for deployments
+    - echo "Waiting for deployments to be ready..."
     - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
     - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
     - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=600s
     
-    # ✅ Финальная валидация
-    - echo "🔍 Final validation..."
+    # Final validation
+    - echo "Final validation..."
     - |
-      READY=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o jsonpath='{.items[0].status.containerStatuses[
+      READY=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o jsonpath='{.items[0].status.containerStatuses[0].ready}' 2>/dev/null || echo "false")
+      if [ "$READY" = "true" ]; then
+        echo "Backend is ready"
+      else
+        echo "Backend not ready (ready=$READY)"
+        exit 1
+      fi
+    - kubectl get hpa,vpa -n "${K8S_NAMESPACE}" 2>/dev/null || echo "HPA/VPA check skipped"
+    - echo "Deployment completed successfully!"
