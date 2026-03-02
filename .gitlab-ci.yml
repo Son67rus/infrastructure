@@ -78,53 +78,61 @@ deploy:k8s:
       echo "DEBUG: JWT_SECRET length=${#JWT_SECRET}"
       echo "DEBUG: SPRING_DATA_MONGODB_URI length=${#SPRING_DATA_MONGODB_URI}"
     
-    # 🔐 Создание Secret backend-secrets (надёжный способ через --from-file)
+    # 🔐 Создание Secret backend-secrets (base64 + --from-literal)
     - echo "Creating backend-secrets from CI variables..."
     - |
-      echo -n "${SPRING_DATASOURCE_URL}" > /tmp/jdbc_url.txt
-      echo -n "${POSTGRES_USER}" > /tmp/pg_user.txt
-      echo -n "${POSTGRES_PASSWORD}" > /tmp/pg_pass.txt
-      echo -n "${SPRING_DATA_MONGODB_URI}" > /tmp/mongo_uri.txt
-      echo -n "${JWT_SECRET}" > /tmp/jwt_secret.txt
-      echo -n "${VAULT_TOKEN:-}" > /tmp/vault_token.txt
+      JDBC_B64=$(echo -n "${SPRING_DATASOURCE_URL}" | base64 -w0)
+      PGUSER_B64=$(echo -n "${POSTGRES_USER}" | base64 -w0)
+      PGPASS_B64=$(echo -n "${POSTGRES_PASSWORD}" | base64 -w0)
+      MONGO_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
+      JWT_B64=$(echo -n "${JWT_SECRET}" | base64 -w0)
+      VAULT_B64=$(echo -n "${VAULT_TOKEN:-}" | base64 -w0)
       
-      kubectl create secret generic backend-secrets \
-        --from-file=SPRING_DATASOURCE_URL=/tmp/jdbc_url.txt \
-        --from-file=SPRING_DATASOURCE_USERNAME=/tmp/pg_user.txt \
-        --from-file=SPRING_DATASOURCE_PASSWORD=/tmp/pg_pass.txt \
-        --from-file=spring_data_mongodb_uri=/tmp/mongo_uri.txt \
-        --from-file=jwt_secret=/tmp/jwt_secret.txt \
-        --from-file=vault_token=/tmp/vault_token.txt \
-        -n "${K8S_NAMESPACE}" \
-        --dry-run=client -o yaml | kubectl apply -f -
+      cat <<EOF | kubectl apply -f -
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: backend-secrets
+        namespace: ${K8S_NAMESPACE}
+      type: Opaque
+      data:
+        SPRING_DATASOURCE_URL: ${JDBC_B64}
+        SPRING_DATASOURCE_USERNAME: ${PGUSER_B64}
+        SPRING_DATASOURCE_PASSWORD: ${PGPASS_B64}
+        spring_data_mongodb_uri: ${MONGO_B64}
+        jwt_secret: ${JWT_B64}
+        vault_token: ${VAULT_B64}
+      EOF
       
-      rm -f /tmp/jdbc_url.txt /tmp/pg_user.txt /tmp/pg_pass.txt /tmp/mongo_uri.txt /tmp/jwt_secret.txt /tmp/vault_token.txt
-      
-      echo "DEBUG: Secret value check (first 30 chars):"
+      echo "DEBUG: backend-secrets check:"
       kubectl get secret backend-secrets -n "${K8S_NAMESPACE}" -o jsonpath='{.data.SPRING_DATASOURCE_URL}' | base64 -d | head -c 30 && echo "..."
     
-    # 🔐 Создание Secret backend-report-secrets (надёжный способ через --from-file)
+    # 🔐 Создание Secret backend-report-secrets (base64 + --from-literal)
     - echo "Creating backend-report-secrets from CI variables..."
     - |
-      echo -n "${SPRING_DATA_MONGODB_URI}" > /tmp/mongo_uri_report.txt
+      MONGODB_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
       
-      kubectl create secret generic backend-report-secrets \
-        --from-file=spring_data_mongodb_uri=/tmp/mongo_uri_report.txt \
-        -n "${K8S_NAMESPACE}" \
-        --dry-run=client -o yaml | kubectl apply -f -
+      cat <<EOF | kubectl apply -f -
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: backend-report-secrets
+        namespace: ${K8S_NAMESPACE}
+      type: Opaque
+      data:
+        spring_data_mongodb_uri: ${MONGODB_B64}
+      EOF
       
-      rm -f /tmp/mongo_uri_report.txt
-      
-      echo "DEBUG: backend-report Secret value check (first 30 chars):"
+      echo "DEBUG: backend-report-secrets check:"
       kubectl get secret backend-report-secrets -n "${K8S_NAMESPACE}" -o jsonpath='{.data.spring_data_mongodb_uri}' | base64 -d | head -c 30 && echo "..."
     
-    # 📦 Применение ConfigMaps (backend/secrets.yaml НЕ применяется!)
+    # 📦 Применение ConfigMaps (stub secrets files НЕ применяются!)
     - echo "Applying ConfigMaps..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/configmap.yaml -n "${K8S_NAMESPACE}"
-    #- kubectl apply -f kubernetes/backend-report/secrets.yaml -n "${K8S_NAMESPACE}"
+    # - kubectl apply -f kubernetes/backend-report/secrets.yaml -n "${K8S_NAMESPACE}"
     
     # 🔗 Применение Services
     - echo "Applying Services..."
@@ -179,10 +187,8 @@ deploy:k8s:
     
     # ⏳ Ожидание готовности
     - echo "Waiting for deployments to be ready..."
-    - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=300s
+    - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
     - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
-    - echo "Waiting 30s for backend-report pods to start..."
-    - sleep 30
     - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=300s
     
     # ✅ Финальная валидация
