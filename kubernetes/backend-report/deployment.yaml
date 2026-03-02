@@ -1,4 +1,3 @@
-# kubernetes/backend-report/deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,17 +7,20 @@ metadata:
     app: backend-report
     component: sausage-store
 spec:
-  revisionHistoryLimit: 12  
-  replicas: 2               
+  revisionHistoryLimit: 12
+  replicas: 2
+  
   strategy:
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: 1
       maxSurge: 20%
+  
   selector:
     matchLabels:
       app: backend-report
       component: sausage-store
+  
   template:
     metadata:
       labels:
@@ -26,7 +28,52 @@ spec:
         component: sausage-store
     spec:
       imagePullSecrets:
-      - name: k8s-pull-token 
+      - name: k8s-pull-token
+      
+      containers:
+      - name: backend-report
+        image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend-report:latest
+        
+        ports:
+        - containerPort: 8080
+          name: http
+        
+        # ✅ КРИТИЧНО: Python app.py ожидает переменную MONGODB_URI
+        env:
+        - name: PORT
+          value: "8080"
+        - name: MONGODB_URI  # ← Именно это имя ожидает app.py!
+          valueFrom:
+            secretKeyRef:
+              name: backend-report-secrets
+              key: spring_data_mongodb_uri  # ← Ключ в Secret (должен совпадать с тем, что в CI)
+        
+        resources:
+          requests:
+            cpu: "250m"      # ✅ Обязательно для работы HPA
+            memory: "256Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+        
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 3
+        
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 20
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+      
       # ✅ Anti-affinity: распределять поды по разным узлам
       affinity:
         podAntiAffinity:
@@ -40,41 +87,3 @@ spec:
                   values:
                   - backend-report
               topologyKey: kubernetes.io/hostname
-  containers:
-    - name: backend-report
-  image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend-report:latest
-  ports:
-  - containerPort: 8080
-    name: http
-  
-  # ✅ Правильные env-переменные для Python-приложения
-  env:
-  - name: PORT
-    value: "8080"
-  - name: MONGODB_URI  # ← Именно это имя ожидает app.py!
-    valueFrom:
-      secretKeyRef:
-        name: backend-report-secrets
-        key: spring_data_mongodb_uri  # ← Должен совпадать с ключом в Secret
-  
-  resources:
-    requests:
-      cpu: "250m"
-      memory: "256Mi"
-    limits:
-      cpu: "500m"
-      memory: "512Mi"
-  
-  # ✅ Probes (увеличенные таймауты для Python)
-  livenessProbe:
-    httpGet:
-      path: /health
-      port: 8080
-    initialDelaySeconds: 30
-    periodSeconds: 20
-  readinessProbe:
-    httpGet:
-      path: /ready
-      port: 8080
-    initialDelaySeconds: 20
-    periodSeconds: 10
