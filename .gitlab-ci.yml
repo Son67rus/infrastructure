@@ -132,17 +132,6 @@ deploy:k8s:
         echo "⚠️ No backend pods found yet"
       fi
 
-     #🔍 Debug frontend перед ожиданием
-    - echo "🔍 Checking frontend pods..."
-    - kubectl get pods -n "${K8S_NAMESPACE}" -l app=frontend -o wide || true
-    - FRONTEND_POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=frontend --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
-    - if [ -n "$FRONTEND_POD" ]; then
-      echo "📋 Frontend pod events:"
-      kubectl describe pod -n "${K8S_NAMESPACE}" "$FRONTEND_POD" | grep -A15 "Events:" || true
-      echo "📋 Frontend logs:"
-      kubectl logs -n "${K8S_NAMESPACE}" "$FRONTEND_POD" --tail=50 --prefix 2>/dev/null || true
-      fi
-    
     # ⏳ 9. Ожидание готовности (600s для backend!)
     - echo "⏳ Waiting for deployments to be ready..."
     - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
