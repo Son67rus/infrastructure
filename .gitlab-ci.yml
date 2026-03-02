@@ -135,8 +135,8 @@ deploy:k8s:
     # ⏳ 9. Ожидание готовности (600s для backend!)
     - echo "⏳ Waiting for deployments to be ready..."
     - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
-    - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=180s
-    - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=180s
+    - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
+    - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=300s
     
     # ✅ 10. Финальная валидация
     - echo "🔍 Final validation..."
