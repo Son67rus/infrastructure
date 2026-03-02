@@ -25,7 +25,7 @@ spec:
         component: sausage-store
     spec:
       imagePullSecrets:
-      - name: k8s-pull-token
+      - name: gitlab-registry-secret
       containers:
       - name: backend
         image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend:latest
