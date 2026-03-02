@@ -1,11 +1,5 @@
 # .gitlab-ci.yml
 # Infrastructure repository: Kubernetes manifests deployment
-# ✅ Все исправления:
-#    - Secrets создаются из GitLab Variables через base64 (надёжно со спецсимволами)
-#    - backend/secrets.yaml НЕ применяется (чтобы не перезаписать динамический Secret)
-#    - Увеличены таймауты rollout (600s для Spring Boot, 300s для Nginx)
-#    - Добавлена отладка подстановки переменных и логов подов
-#    - Исправлен YAML-синтаксис для многострочных shell-команд
 
 stages:
   - validate
@@ -50,20 +44,7 @@ validate:k8s:
   image: alpine:latest
   script:
     - echo "🔍 Validating Kubernetes manifests..."
-    - |
-      for f in kubernetes/*/*.yaml; do
-        if [ -f "$f" ] && [ -s "$f" ]; then
-          if grep -q "^apiVersion:" "$f" && grep -q "^kind:" "$f" && grep -q "^meta" "$f"; then
-            echo "✅ $f"
-          else
-            echo "❌ $f missing required Kubernetes fields"
-            exit 1
-          fi
-        else
-          echo "❌ $f missing or empty"
-          exit 1
-        fi
-      done
+    - for f in kubernetes/*/*.yaml; do if [ -f "$f" ] && [ -s "$f" ]; then if grep -q "^apiVersion:" "$f" && grep -q "^kind:" "$f" && grep -q "^meta" "$f"; then echo "✅ $f"; else echo "❌ $f missing required Kubernetes fields"; exit 1; fi; else echo "❌ $f missing or empty"; exit 1; fi; done
     - echo "✅ All manifests passed validation"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -89,7 +70,7 @@ deploy:k8s:
   script:
     - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
     
-    # 🔐 1. Создание Secret backend-secrets из GitLab Variables (base64-способ)
+    # 🔐 Создание Secret backend-secrets (base64-способ)
     - echo "🔐 Creating backend-secrets from CI variables..."
     - echo "🔍 DEBUG: SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL:0:40}..."
     - |
@@ -115,7 +96,7 @@ deploy:k8s:
         vault_token: ${VAULT_B64}
       EOF
     
-    # 🔐 2. Создание Secret backend-report-secrets (base64-способ)
+    # 🔐 Создание Secret backend-report-secrets (base64-способ)
     - echo "🔐 Creating backend-report-secrets from CI variables..."
     - echo "🔍 DEBUG: SPRING_DATA_MONGODB_URI=${SPRING_DATA_MONGODB_URI:0:40}..."
     - |
@@ -131,40 +112,39 @@ deploy:k8s:
         spring_data_mongodb_uri: ${MONGODB_B64}
       EOF
     
-    # 📦 3. Применение ConfigMaps (backend/secrets.yaml НЕ применяется!)
+    # 📦 Применение ConfigMaps
     - echo "📦 Applying ConfigMaps..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
-    # - kubectl apply -f kubernetes/backend/secrets.yaml -n "${K8S_NAMESPACE}"  # ❌ ЗАКОММЕНТИРОВАНО
     - kubectl apply -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/secrets.yaml -n "${K8S_NAMESPACE}"
     
-    # 🔗 4. Применение Services
+    # 🔗 Применение Services
     - echo "🔗 Applying Services..."
     - kubectl apply -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/service.yaml -n "${K8S_NAMESPACE}"
     
-    # 📊 5. Применение Deployments
+    # 📊 Применение Deployments
     - echo "📊 Applying Deployments..."
     - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/deployment.yaml -n "${K8S_NAMESPACE}"
     
-    # 📈 6. Применение HPA для backend-report
+    # 📈 Применение HPA
     - echo "📈 Applying HPA for backend-report..."
     - kubectl apply -f kubernetes/backend-report/hpa.yaml -n "${K8S_NAMESPACE}"
     
-    # ⚖️ 7. Применение VPA для backend
+    # ⚖️ Применение VPA
     - echo "⚖️ Applying VPA for backend..."
     - kubectl apply -f kubernetes/backend/vpa.yaml -n "${K8S_NAMESPACE}" || echo "⚠️ VPA CRD may not be installed"
     
-    # 🌐 8. Применение Ingress
+    # 🌐 Применение Ingress
     - echo "🌐 Applying Ingress..."
     - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
     
-    # 🔍 9. Отладка: логи backend пода
+    # 🔍 Отладка: логи backend
     - echo "🔍 Checking newest backend pod logs..."
     - |
       NEW_POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
@@ -174,7 +154,7 @@ deploy:k8s:
         kubectl logs -n "${K8S_NAMESPACE}" "$NEW_POD" --tail=50 2>/dev/null | grep -E "Started|ERROR" || true
       fi
     
-    # 🔍 10. Отладка: логи backend-report пода
+    # 🔍 Отладка: логи backend-report
     - echo "🔍 Checking newest backend-report pod logs..."
     - |
       REPORT_POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1].metadata.name}' 2>/dev/null || echo "")
@@ -184,13 +164,13 @@ deploy:k8s:
         kubectl logs -n "${K8S_NAMESPACE}" "$REPORT_POD" --tail=50 2>/dev/null | grep -E "Connected|Started|ERROR" || true
       fi
     
-    # ⏳ 11. Ожидание готовности (увеличенные таймауты)
+    # ⏳ Ожидание готовности
     - echo "⏳ Waiting for deployments to be ready..."
     - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
     - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
     - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=600s
     
-    # ✅ 12. Финальная валидация
+    # ✅ Финальная валидация
     - echo "🔍 Final validation..."
     - |
       READY=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o jsonpath='{.items[0].status.containerStatuses[0].ready}' 2>/dev/null || echo "false")
