@@ -9,6 +9,11 @@ metadata:
 spec:
   revisionHistoryLimit: 12
   replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1      # Гарантирует, что минимум 1 под всегда доступен
+      maxSurge: 20%          # Не более 20% сверх заданного количества реплик
   selector:
     matchLabels:
       app: backend

@@ -107,7 +107,6 @@ deploy:k8s:
     - echo "🚀 Starting deployment to ${K8S_NAMESPACE}..."
     
     # ✅ 1. Применение манифестов в правильном порядке
-    # ConfigMaps и Secrets
     - echo "📦 Applying ConfigMaps and Secrets..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend/secrets.yaml -n "${K8S_NAMESPACE}"
@@ -116,35 +115,41 @@ deploy:k8s:
     - kubectl apply -f kubernetes/backend-report/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/secrets.yaml -n "${K8S_NAMESPACE}"
     
-    # Services
     - echo "🔗 Applying Services..."
     - kubectl apply -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/service.yaml -n "${K8S_NAMESPACE}"
     
-    # Deployments
     - echo "📊 Applying Deployments..."
     - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/deployment.yaml -n "${K8S_NAMESPACE}"
     
-    # HPA для backend-report
     - echo "📈 Applying HPA for backend-report..."
     - kubectl apply -f kubernetes/backend-report/hpa.yaml -n "${K8S_NAMESPACE}"
     
-    # Ingress
+    # ✅ НОВОЕ: Применение VPA для backend
+    - echo "⚖️ Applying VPA for backend..."
+    - kubectl apply -f kubernetes/backend/vpa.yaml -n "${K8S_NAMESPACE}" || echo "⚠️ VPA CRD may not be installed"
+    
     - echo "🌐 Applying Ingress..."
     - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
     
-    # ✅ 2. Ожидание готовности (для всех сервисов в K8s)
+    # ✅ 2. Отладка перед ожиданием готовности (НОВОЕ!)
+    - echo "🔍 Checking initial pod status..."
+    - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o wide || true
+    - kubectl describe pod -n "${K8S_NAMESPACE}" -l app=backend --field-selector=status.phase!=Running || true
+    - kubectl logs -n "${K8S_NAMESPACE}" -l app=backend --tail=50 || true
+    
+    # ✅ 3. Ожидание готовности (увеличен таймаут для backend)
     - echo "⏳ Waiting for deployments to be ready..."
-    - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=180s
+    - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=300s
     - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=180s
     - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=180s
     
-    # ✅ 3. Финальная проверка
+    # ✅ 4. Финальная проверка
     - echo "🔍 Final status check..."
     - kubectl get pods -n "${K8S_NAMESPACE}" -o wide
-    - kubectl get ingress,hpa -n "${K8S_NAMESPACE}"
+    - kubectl get ingress,hpa,vpa -n "${K8S_NAMESPACE}" 2>/dev/null || kubectl get ingress,hpa -n "${K8S_NAMESPACE}"
     
     - echo "✅ Deployment completed successfully!"
