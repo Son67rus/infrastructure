@@ -9,18 +9,15 @@ metadata:
 spec:
   revisionHistoryLimit: 12
   replicas: 2
-  
   strategy:
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: 1
       maxSurge: 20%
-  
   selector:
     matchLabels:
       app: backend-report
       component: sausage-store
-  
   template:
     metadata:
       labels:
@@ -29,26 +26,21 @@ spec:
     spec:
       imagePullSecrets:
       - name: k8s-pull-token
-      
       containers:
       - name: backend-report
         image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend-report:latest
-        
         ports:
         - containerPort: 8080
           name: http
-        
-        # ✅ env — на одном уровне с ports, name, image и т.д.
         env:
         - name: PORT
           value: "8080"
-        # ✅ Имя переменной должно ТОЧНО совпадать с app.py: os.environ.get('SPRING_DATA_MONGODB_URI')
+        # ✅ КРИТИЧНО: имя должно ТОЧНО совпадать с app.py: os.environ.get('SPRING_DATA_MONGODB_URI')
         - name: SPRING_DATA_MONGODB_URI
           valueFrom:
             secretKeyRef:
               name: backend-report-secrets
               key: spring_data_mongodb_uri
-        
         resources:
           requests:
             cpu: "250m"
@@ -56,7 +48,6 @@ spec:
           limits:
             cpu: "500m"
             memory: "512Mi"
-        
         livenessProbe:
           httpGet:
             path: /health
@@ -65,7 +56,6 @@ spec:
           periodSeconds: 20
           timeoutSeconds: 5
           failureThreshold: 3
-        
         readinessProbe:
           httpGet:
             path: /ready
@@ -74,8 +64,6 @@ spec:
           periodSeconds: 15
           timeoutSeconds: 10
           failureThreshold: 6
-      
-      # ✅ Anti-affinity: распределять поды по разным узлам
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
