@@ -78,54 +78,11 @@ deploy:k8s:
       echo "DEBUG: JWT_SECRET length=${#JWT_SECRET}"
       echo "DEBUG: SPRING_DATA_MONGODB_URI length=${#SPRING_DATA_MONGODB_URI}"
     
-    # 🔐 Создание Secret backend-secrets (base64 + --from-literal)
-    - echo "Creating backend-secrets from CI variables..."
-    - |
-      JDBC_B64=$(echo -n "${SPRING_DATASOURCE_URL}" | base64 -w0)
-      PGUSER_B64=$(echo -n "${POSTGRES_USER}" | base64 -w0)
-      PGPASS_B64=$(echo -n "${POSTGRES_PASSWORD}" | base64 -w0)
-      MONGO_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
-      JWT_B64=$(echo -n "${JWT_SECRET}" | base64 -w0)
-      VAULT_B64=$(echo -n "${VAULT_TOKEN:-}" | base64 -w0)
-      
-      cat <<EOF | kubectl apply -f -
-      apiVersion: v1
-      kind: Secret
-      metadata:
-        name: backend-secrets
-        namespace: ${K8S_NAMESPACE}
-      type: Opaque
-      data:
-        SPRING_DATASOURCE_URL: ${JDBC_B64}
-        SPRING_DATASOURCE_USERNAME: ${PGUSER_B64}
-        SPRING_DATASOURCE_PASSWORD: ${PGPASS_B64}
-        spring_data_mongodb_uri: ${MONGO_B64}
-        jwt_secret: ${JWT_B64}
-        vault_token: ${VAULT_B64}
-      EOF
-      
-      echo "DEBUG: backend-secrets check:"
-      kubectl get secret backend-secrets -n "${K8S_NAMESPACE}" -o jsonpath='{.data.SPRING_DATASOURCE_URL}' | base64 -d | head -c 30 && echo "..."
-    
-    # 🔐 Создание Secret backend-report-secrets (base64 + --from-literal)
+# 🔐 Создание Secret backend-report-secrets
     - echo "Creating backend-report-secrets from CI variables..."
-    - |
-      MONGODB_B64=$(echo -n "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
-      
-      cat <<EOF | kubectl apply -f -
-      apiVersion: v1
-      kind: Secret
-      metadata:
-        name: backend-report-secrets
-        namespace: ${K8S_NAMESPACE}
-      type: Opaque
-      data:
-        spring_data_mongodb_uri: ${MONGODB_B64}
-      EOF
-      
-      echo "DEBUG: backend-report-secrets check:"
-      kubectl get secret backend-report-secrets -n "${K8S_NAMESPACE}" -o jsonpath='{.data.spring_data_mongodb_uri}' | base64 -d | head -c 30 && echo "..."
-    
+    - kubectl create secret generic backend-report-secrets --from-literal=spring_data_mongodb_uri="${SPRING_DATA_MONGODB_URI}" -n "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+    - echo "DEBUG: backend-report-secrets keys:"
+    - kubectl get secret backend-report-secrets -n "${K8S_NAMESPACE}" -o jsonpath='{.data}' | python3 -c "import sys,json; print('\n'.join(json.load(sys.stdin).keys()))" 2>/dev/null || echo "Failed to parse"
     # 📦 Применение ConfigMaps (stub secrets files НЕ применяются!)
     - echo "Applying ConfigMaps..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
