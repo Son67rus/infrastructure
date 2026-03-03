@@ -73,13 +73,13 @@ helm:publish:
   script:
     - echo "Uploading chart to Nexus..."
     - |
-      if [ -z "${NEXUS_USER}" ] || [ -z "${NEXUS_PASSWORD}" ]; then
-        echo "❌ Error: NEXUS_USER or NEXUS_PASSWORD not set"
+      if [ -z "${NEXUS_REPO_USER}" ] || [ -z "${NEXUS_REPO_PASS}" ]; then
+        echo "❌ Error: NEXUS_REPO_USER or NEXUS_REPO_PASS not set"
         exit 1
       fi
-      curl -v -u "${NEXUS_USER}:${NEXUS_PASSWORD}" \
+      curl -v -u "${NEXUS_REPO_USER}:${NEXUS_REPO_PASS}" \
         --upload-file sausage-store-*.tgz \
-        "${NEXUS_URL}/"
+        "${NEXUS_REPO_URL}/"
   rules:
     - if: '$CI_COMMIT_TAG'  # Публикуем ТОЛЬКО по тегам (релизам)
   dependencies:
