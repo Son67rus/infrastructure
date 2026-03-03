@@ -39,20 +39,12 @@ spec:
           name: http
         
         # ✅ Передаём MongoDB URI под несколькими именами для совместимости
-        env:
+          env:
         - name: PORT
           value: "8080"
-        - name: MONGODB_URI
-          valueFrom:
-            secretKeyRef:
-              name: backend-report-secrets
-              key: spring_data_mongodb_uri
-        - name: MONGO_URI
-          valueFrom:
-            secretKeyRef:
-              name: backend-report-secrets
-              key: spring_data_mongodb_uri
-        - name: DB_URL
+        
+        # ✅ Имя переменной должно ТОЧНО совпадать с os.environ.get('...') в app.py
+        - name: SPRING_DATA_MONGODB_URI  # ← Именно это имя ожидает app.py!
           valueFrom:
             secretKeyRef:
               name: backend-report-secrets
