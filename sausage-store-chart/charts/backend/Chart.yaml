@@ -1,0 +1,7 @@
+# sausage-store-chart/charts/backend/Chart.yaml
+apiVersion: v2
+type: application
+name: backend
+description: Backend component for Sausage Store (Java/Spring Boot)
+version: 0.1.0
+appVersion: "latest"

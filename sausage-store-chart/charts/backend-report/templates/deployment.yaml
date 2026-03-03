@@ -1,0 +1,83 @@
+{{/* sausage-store-chart/charts/backend-report/templates/deployment.yaml */}}
+apiVersion: apps/v1
+kind: Deployment
+meta
+  name: {{ include "backend-report.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "backend-report.standardLabels" . | nindent 4 }}
+spec:
+  revisionHistoryLimit: 12
+  replicas: {{ .Values.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: "20%"
+  selector:
+    matchLabels:
+      {{- include "backend-report.selectorLabels" . | nindent 6 }}
+  template:
+    meta
+      labels:
+        {{- include "backend-report.selectorLabels" . | nindent 8 }}
+        {{- include "backend-report.labels" . | nindent 8 }}
+    spec:
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      
+      imagePullSecrets:
+      - name: k8s-pull-token
+      
+      containers:
+      - name: {{ .Chart.Name }}
+        image: "{{ .Values.global.imageRegistry }}/{{ .Values.global.imageProject }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        
+        ports:
+        - name: http
+          containerPort: {{ .Values.config.port }}
+          protocol: TCP
+        
+        env:
+        - name: PORT
+          value: {{ .Values.config.port | quote }}
+        # ✅ КРИТИЧНО: имя должно ТОЧНО совпадать с app.py: os.environ.get('SPRING_DATA_MONGODB_URI')
+        - name: SPRING_DATA_MONGODB_URI
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "backend-report.fullname" . }}-secrets
+              key: spring_data_mongodb_uri
+        
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        
+        livenessProbe:
+          httpGet:
+            path: {{ .Values.livenessProbe.path }}
+            port: http
+          initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+          periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
+          timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
+          failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
+        
+        readinessProbe:
+          httpGet:
+            path: {{ .Values.readinessProbe.path }}
+            port: http
+          initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+          periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
+          timeoutSeconds: {{ .Values.readinessProbe.timeoutSeconds }}
+          failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
+        
+        {{- with .Values.securityContext.container }}
+        securityContext:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      
+      {{- with .Values.securityContext.pod }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

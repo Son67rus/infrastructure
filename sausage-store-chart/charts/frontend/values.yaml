@@ -1,0 +1,74 @@
+# Значения по умолчанию — переопределяются из root values.yaml
+
+name: sausage-frontend
+
+image:
+  repository: ""  # Заполняется из global.imageProject
+  tag: latest
+  pullPolicy: IfNotPresent
+
+replicas: 2
+
+resources:
+  requests:
+    cpu: "100m"
+    memory: "128Mi"
+  limits:
+    cpu: "200m"
+    memory: "256Mi"
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 80
+
+config:
+  nginxPort: 80
+  backendUrl: http://backend-service:8080
+  backendReportUrl: http://backend-report-service:8080
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+  host: ""  # Заполнится из .Release.Namespace.k8s.praktikum-services.tech
+  paths:
+    - path: /
+      pathType: Prefix
+  tls:
+    enabled: true
+    secretName: frontend-tls
+
+# Labels
+labels:
+  app.kubernetes.io/component: frontend
+  app.kubernetes.io/part-of: sausage-store
+
+# Probes
+livenessProbe:
+  path: /health
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  path: /ready
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+# Security
+securityContext:
+  container:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 101  # nginx user
+  pod:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault

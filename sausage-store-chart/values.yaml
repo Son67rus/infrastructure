@@ -1,0 +1,125 @@
+# sausage-store-chart/values.yaml
+
+# Общие настройки
+global:
+  namespace: ""  # Будет подставлен из .Release.Namespace
+  imageRegistry: gitlab.praktikum-services.ru:5050
+  imageProject: std-046-37/sausage-store
+  vault:
+    enabled: true
+    host: vault.std-046-37.svc.cluster.local
+    port: 8200
+    scheme: http
+    token: ""  # Передавать через --set или external-secrets
+  environment: production
+
+# Backend (Java/Spring)
+backend:
+  enabled: true
+  name: sausage-backend
+  image:
+    repository: sausage-backend
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicas: 2
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "500m"
+      memory: "1Gi"
+  service:
+    type: ClusterIP
+    port: 8080
+  config:
+    springProfilesActive: prod
+    serverPort: 8080
+  secrets:
+    # Значения будут подставляться из внешних Secret или через --set
+    datasourceUrl: ""
+    datasourceUsername: ""
+    datasourcePassword: ""
+    mongodbUri: ""
+    jwtSecret: ""
+    vaultToken: ""
+  vpa:
+    enabled: true
+    updateMode: "Off"
+    containerName: backend
+    resources:
+      cpu:
+        min: "250m"
+        max: "500m"
+      memory:
+        min: "256Mi"
+        max: "512Mi"
+
+# Backend-report (Python/Flask)
+backend-report:
+  enabled: true
+  name: sausage-backend-report
+  image:
+    repository: sausage-backend-report
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicas: 2
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "256Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+  service:
+    type: ClusterIP
+    port: 8080
+  config:
+    port: 8080
+  secrets:
+    mongodbUri: ""  # SPRING_DATA_MONGODB_URI
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 75
+
+# Frontend (Nginx)
+frontend:
+  enabled: true
+  name: sausage-frontend
+  image:
+    repository: sausage-frontend
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicas: 2
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "200m"
+      memory: "256Mi"
+  service:
+    type: ClusterIP
+    port: 80
+  ingress:
+    enabled: true
+    className: nginx
+    annotations:
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    hosts:
+      - host: ""  # Будет подставлен из .Values.global.fqdn или .Release.Namespace
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      enabled: true
+      secretName: frontend-tls
+  config:
+    nginxPort: 80
+    backendUrl: http://backend-service:8080
+    backendReportUrl: http://backend-report-service:8080
+  secrets:
+    # Если нужны дополнительные секреты для frontend

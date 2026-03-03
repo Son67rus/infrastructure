@@ -1,0 +1,26 @@
+{{/* sausage-store-chart/charts/backend/templates/vpa.yaml */}}
+{{- if .Values.vpa.enabled }}
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: {{ include "backend.fullname" . }}-vpa
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "backend.standardLabels" . | nindent 4 }}
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "backend.fullname" . }}
+  updatePolicy:
+    updateMode: {{ .Values.vpa.updateMode }}
+  resourcePolicy:
+    containerPolicies:
+    - containerName: {{ .Values.vpa.containerName }}
+      minAllowed:
+        cpu: {{ .Values.vpa.resources.cpu.min }}
+        memory: {{ .Values.vpa.resources.memory.min }}
+      maxAllowed:
+        cpu: {{ .Values.vpa.resources.cpu.max }}
+        memory: {{ .Values.vpa.resources.memory.max }}
+{{- end }}
