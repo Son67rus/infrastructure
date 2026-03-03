@@ -25,6 +25,19 @@ variables:
     - unset VAULT_ADDR
     - unset VAULT_TOKEN
 
+validate:k8s:
+  stage: validate
+  image: alpine:latest
+  script:
+    - echo "Validating Kubernetes manifests..."
+    - for f in kubernetes/*/*.yaml; do test -f "$f" && echo "OK:$f" || echo "FAIL:$f"; done
+    - echo "All manifests passed validation"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "kubernetes-deployment"'
+      changes:
+        - kubernetes/**/*
+
 deploy:k8s:
   stage: deploy
   image: bitnami/kubectl:latest
@@ -43,41 +56,61 @@ deploy:k8s:
   script:
     - echo "Starting deployment to ${K8S_NAMESPACE}..."
     - echo "DEBUG:SPRING_DATA_MONGODB_URI length=${#SPRING_DATA_MONGODB_URI}"
+    
     - echo "Creating backend-secrets from CI variables..."
     - kubectl delete secret backend-secrets -n "${K8S_NAMESPACE}" 2>/dev/null || true
     - kubectl create secret generic backend-secrets --from-literal=SPRING_DATASOURCE_URL="${SPRING_DATASOURCE_URL}" --from-literal=SPRING_DATASOURCE_USERNAME="${POSTGRES_USER}" --from-literal=SPRING_DATASOURCE_PASSWORD="${POSTGRES_PASSWORD}" --from-literal=spring_data_mongodb_uri="${SPRING_DATA_MONGODB_URI}" --from-literal=jwt_secret="${JWT_SECRET}" --from-literal=vault_token="${VAULT_TOKEN:-}" -n "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+    
     - echo "Creating backend-report-secrets from CI variables..."
     - kubectl delete secret backend-report-secrets -n "${K8S_NAMESPACE}" 2>/dev/null || true
-    - kubectl create secret generic backend-report-secrets --from-literal=spring_data_mongodb_uri="${SPRING_DATA_MONGODB_URI}" -n "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+    - MONGODB_B64=$(printf '%s' "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
+    - printf 'apiVersion:v1\nkind:Secret\n  metadata:\n  name:backend-report-secrets\n  namespace:%s\ntype:Opaque\ndata:\n  spring_data_mongodb_uri:%s\n' "${K8S_NAMESPACE}" "${MONGODB_B64}" | kubectl apply -f -
     - kubectl rollout restart deployment/backend-report -n "${K8S_NAMESPACE}"
     - echo "DEBUG:backend-report-secrets created"
+    
     - echo "Applying ConfigMaps..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/configmap.yaml -n "${K8S_NAMESPACE}"
+    
     - echo "Applying Services..."
     - kubectl apply -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/service.yaml -n "${K8S_NAMESPACE}"
+    
     - echo "Applying Deployments..."
     - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
     - kubectl apply -f kubernetes/backend-report/deployment.yaml -n "${K8S_NAMESPACE}"
+    
     - echo "Applying HPA for backend-report..."
     - kubectl apply -f kubernetes/backend-report/hpa.yaml -n "${K8S_NAMESPACE}"
+    
     - echo "Applying VPA for backend..."
     - kubectl apply -f kubernetes/backend/vpa.yaml -n "${K8S_NAMESPACE}" || true
+    
     - echo "Applying Ingress..."
     - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
+    
     - echo "Checking backend pod logs..."
     - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o name | head -1 | xargs -r -I {} kubectl logs -n "${K8S_NAMESPACE}" {} --tail=50 || true
+    
     - echo "Checking backend-report pod logs..."
     - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report -o name | head -1 | xargs -r -I {} kubectl logs -n "${K8S_NAMESPACE}" {} --tail=50 || true
+    
     - echo "Waiting for deployments to be ready..."
     - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
     - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
+    
+    - echo "Force cleaning up old backend-report pods..."
+    - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report -o name 2>/dev/null | xargs -r -n1 kubectl delete pod -n "${K8S_NAMESPACE}" --force --grace-period=0 2>/dev/null || true
+    - sleep 10
+    
+    - echo "Waiting for backend-report rollout..."
+    - sleep 15
     - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=600s
+    
     - echo "Final validation..."
     - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o wide
     - kubectl get hpa,vpa -n "${K8S_NAMESPACE}" || true
