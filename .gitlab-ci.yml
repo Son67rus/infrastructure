@@ -30,7 +30,7 @@ validate:k8s:
   image: alpine:latest
   script:
     - echo "Validating Kubernetes manifests..."
-    - for f in kubernetes/*/*.yaml; do test -f "$f" && echo "OK:$f" || echo "FAIL:$f"; done
+    - for f in kubernetes/*/*.yaml; do test -f "$f" && echo "OK: $f" || echo "FAIL: $f"; done
     - echo "All manifests passed validation"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
@@ -63,8 +63,9 @@ deploy:k8s:
     
     - echo "Creating backend-report-secrets from CI variables..."
     - kubectl delete secret backend-report-secrets -n "${K8S_NAMESPACE}" 2>/dev/null || true
-    - MONGODB_B64=$(printf '%s' "${SPRING_DATA_MONGODB_URI}" | base64 -w0)
-    - printf 'apiVersion:v1\nkind:Secret\n  metadata:\n  name:backend-report-secrets\n  namespace:%s\ntype:Opaque\ndata:\n  spring_data_mongodb_uri:%s\n' "${K8S_NAMESPACE}" "${MONGODB_B64}" | kubectl apply -f -
+    - echo -n "${SPRING_DATA_MONGODB_URI}" > /tmp/mongo_uri.txt
+    - kubectl create secret generic backend-report-secrets --from-file=spring_data_mongodb_uri=/tmp/mongo_uri.txt -n "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+    - rm -f /tmp/mongo_uri.txt
     - kubectl rollout restart deployment/backend-report -n "${K8S_NAMESPACE}"
     - echo "DEBUG:backend-report-secrets created"
     
