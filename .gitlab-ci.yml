@@ -112,8 +112,10 @@ deploy:k8s:
         spring_data_mongodb_uri: ${MONGODB_B64}
       EOF
     
-    - echo "DEBUG: backend-report-secrets keys:"
-    - kubectl get secret backend-report-secrets -n "${K8S_NAMESPACE}" -o jsonpath='{.data}' | python3 -c "import sys,json; print('\n'.join(json.load(sys.stdin).keys()))" 2>/dev/null || echo "Failed to parse"
+    - echo "DEBUG: backend-report-secrets created"
+    - kubectl get secret backend-report-secrets -n "${K8S_NAMESPACE}" -o jsonpath='{.data}' > /tmp/secret_keys.txt 2>/dev/null || echo "{}" > /tmp/secret_keys.txt
+    - cat /tmp/secret_keys.txt
+    - rm -f /tmp/secret_keys.txt
     
     - echo "Applying ConfigMaps..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
