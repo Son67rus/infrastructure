@@ -90,7 +90,7 @@ deploy:k8s:
         name: backend-secrets
         namespace: ${K8S_NAMESPACE}
       type: Opaque
-      data:
+      
         SPRING_DATASOURCE_URL: ${JDBC_B64}
         SPRING_DATASOURCE_USERNAME: ${PGUSER_B64}
         SPRING_DATASOURCE_PASSWORD: ${PGPASS_B64}
@@ -111,7 +111,7 @@ deploy:k8s:
         name: backend-report-secrets
         namespace: ${K8S_NAMESPACE}
       type: Opaque
-      data:
+      
         spring_data_mongodb_uri: ${MONGODB_B64}
       EOF
       # 🔥 КРИТИЧНО: перезапускаем деплой, чтобы поды подхватили новый Secret
@@ -179,7 +179,15 @@ deploy:k8s:
       echo "Waiting for deployments to be ready..."
       kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
       kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
-      kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=300s
+      
+      # 🔥 Очистка старых подов backend-report перед ожиданием
+      echo "Cleaning up old backend-report pods..."
+      kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report --field-selector=status.phase!=Running -o name 2>/dev/null | \
+        xargs -r -n1 kubectl delete pod -n "${K8S_NAMESPACE}" --grace-period=0 --force 2>/dev/null || true
+      sleep 10
+      
+      # Увеличенный таймаут для backend-report
+      kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=600s
     
     - |
       echo "Final validation..."
