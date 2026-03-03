@@ -29,8 +29,15 @@ validate:k8s:
   stage: validate
   image: alpine:latest
   script:
-    - echo "Validating Kubernetes manifests..."
-    - for f in kubernetes/*/*.yaml; do test -f "$f" && echo "OK: $f" || echo "FAIL: $f"; done
+    - |
+      echo "Validating Kubernetes manifests..."
+      for f in kubernetes/*/*.yaml; do
+        if [ -f "$f" ]; then
+          echo "OK: $f"
+        else
+          echo "FAIL: $f"
+        fi
+      done
     - echo "All manifests passed validation"
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
