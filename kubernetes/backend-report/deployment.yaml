@@ -37,14 +37,11 @@ spec:
         ports:
         - containerPort: 8080
           name: http
-
-        # ✅ КРИТИЧНО: Python app.py ожидает переменную MONGODB_URI
-                env:
+        
+        # ✅ Передаём MongoDB URI под несколькими именами для совместимости
+        env:
         - name: PORT
           value: "8080"
-        
-        # ✅ Передаём одно и то же значение под разными именами
-        # (чтобы покрыть все возможные варианты в app.py)
         - name: MONGODB_URI
           valueFrom:
             secretKeyRef:
@@ -60,15 +57,10 @@ spec:
             secretKeyRef:
               name: backend-report-secrets
               key: spring_data_mongodb_uri
-        - name: MONGO_CONNECTION_STRING
-          valueFrom:
-            secretKeyRef:
-              name: backend-report-secrets
-              key: spring_data_mongodb_uri
         
         resources:
           requests:
-            cpu: "250m"      # ✅ Обязательно для работы HPA
+            cpu: "250m"
             memory: "256Mi"
           limits:
             cpu: "500m"
@@ -87,10 +79,10 @@ spec:
           httpGet:
             path: /ready
             port: 8080
-          initialDelaySeconds: 20
-          periodSeconds: 10
-          timeoutSeconds: 5
-          failureThreshold: 3
+          initialDelaySeconds: 60
+          periodSeconds: 15
+          timeoutSeconds: 10
+          failureThreshold: 6
       
       # ✅ Anti-affinity: распределять поды по разным узлам
       affinity:
