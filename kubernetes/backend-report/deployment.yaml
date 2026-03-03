@@ -38,13 +38,12 @@ spec:
         - containerPort: 8080
           name: http
         
-        # ✅ Передаём MongoDB URI под несколькими именами для совместимости
-          env:
+        # ✅ env — на одном уровне с ports, name, image и т.д.
+        env:
         - name: PORT
           value: "8080"
-        
-        # ✅ Имя переменной должно ТОЧНО совпадать с os.environ.get('...') в app.py
-        - name: SPRING_DATA_MONGODB_URI  # ← Именно это имя ожидает app.py!
+        # ✅ Имя переменной должно ТОЧНО совпадать с app.py: os.environ.get('SPRING_DATA_MONGODB_URI')
+        - name: SPRING_DATA_MONGODB_URI
           valueFrom:
             secretKeyRef:
               name: backend-report-secrets
