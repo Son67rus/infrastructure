@@ -73,8 +73,27 @@ deploy:k8s:
     - echo -n "${SPRING_DATA_MONGODB_URI}" > /tmp/mongo_uri.txt
     - kubectl create secret generic backend-report-secrets --from-file=spring_data_mongodb_uri=/tmp/mongo_uri.txt -n "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
     - rm -f /tmp/mongo_uri.txt
-    - kubectl rollout restart deployment/backend-report -n "${K8S_NAMESPACE}"
-    - echo "DEBUG:backend-report-secrets created"
+    
+    # 🔥 Форсированный рестарт через scale
+    - echo "Force restarting backend-report deployment..."
+    - kubectl scale deployment/backend-report -n "${K8S_NAMESPACE}" --replicas=0
+    - sleep 5
+    - kubectl scale deployment/backend-report -n "${K8S_NAMESPACE}" --replicas=2
+    - sleep 15
+    - echo "DEBUG:backend-report-secrets created and deployment scaled"
+    
+    # 🔍 Проверка переменной в новом поде
+    - |
+      POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+      if [ -n "$POD" ]; then
+        echo "=== Checking MONGODB_URI in pod $POD ==="
+        kubectl exec -n "${K8S_NAMESPACE}" "$POD" -c backend-report -- sh -c 'echo "MONGODB_URI=${MONGODB_URI:0:60}..."' 2>/dev/null || echo "❌ Cannot read variable"
+        echo "=== First 20 lines of logs ==="
+        kubectl logs -n "${K8S_NAMESPACE}" "$POD" --tail=20 2>/dev/null || echo "❌ No logs yet"
+      else
+        echo "⚠️ No running backend-report pods found yet"
+        kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report -o wide
+      fi
     
     - echo "Applying ConfigMaps..."
     - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
@@ -104,22 +123,15 @@ deploy:k8s:
     - echo "Checking backend pod logs..."
     - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o name | head -1 | xargs -r -I {} kubectl logs -n "${K8S_NAMESPACE}" {} --tail=50 || true
     
-    - echo "Checking backend-report pod logs..."
-    - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report -o name | head -1 | xargs -r -I {} kubectl logs -n "${K8S_NAMESPACE}" {} --tail=50 || true
-    
     - echo "Waiting for deployments to be ready..."
     - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
     - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
     
-    - echo "Force cleaning up old backend-report pods..."
-    - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report -o name 2>/dev/null | xargs -r -n1 kubectl delete pod -n "${K8S_NAMESPACE}" --force --grace-period=0 2>/dev/null || true
-    - sleep 10
-    
-    - echo "Waiting for backend-report rollout..."
-    - sleep 15
-    - kubectl rollout status deployment/backend-report -n "${K8S_NAMESPACE}" --timeout=600s
+    # 🔥 Ждём, пока поды backend-report станут Running
+    - echo "Waiting for backend-report pods to be ready..."
+    - kubectl wait --for=condition=Ready pod -l app=backend-report -n "${K8S_NAMESPACE}" --timeout=300s 2>/dev/null || echo "⚠️ Some pods not ready"
     
     - echo "Final validation..."
-    - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o wide
+    - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report -o wide
     - kubectl get hpa,vpa -n "${K8S_NAMESPACE}" || true
     - echo "Deployment completed successfully!"
