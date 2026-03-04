@@ -13,7 +13,7 @@ spec:
   tls:
     - hosts:
         - "std-046-37.k8s.praktikum-services.tech"
-      # secretName намеренно отсутствует — cert-manager создаст его сам
+      # secretName намеренно отсутствует — 
   rules:
     - host: "std-046-37.k8s.praktikum-services.tech"
       http:
