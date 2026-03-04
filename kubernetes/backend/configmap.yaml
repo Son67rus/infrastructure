@@ -3,5 +3,157 @@ kind: ConfigMap
 metadata:
   name: backend-config
   namespace: std-046-37
+  labels:
+    app: backend
+    component: sausage-store
 data:
-  _placeholder: "backend-config"
+  # ✅ Основной конфиг приложения (application.yml)
+  application.yml: |
+    server:
+      port: 8080
+      shutdown: graceful  # корректное завершение при перезапуске пода
+    
+    # ✅ Spring Boot Actuator для health checks
+    management:
+      endpoints:
+        web:
+          exposure:
+            include: health,info,metrics,env,configprops
+          base-path: /actuator
+      endpoint:
+        health:
+          show-details: when_authorized
+          probes:
+            enabled: true  # включаем liveness/readiness probes
+      health:
+        livenessstate:
+          enabled: true
+        readinessstate:
+          enabled: true
+        mongodb:
+          enabled: true
+        db:
+          enabled: true
+    
+    # ✅ Логирование: только консоль (для Kubernetes)
+    logging:
+      level:
+        root: INFO
+        com.yandex.practicum: DEBUG  # отладка вашего приложения
+        org.springframework.web: INFO
+      pattern:
+        console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+      log4j2:
+        # ✅ Отключаем file appenders, которые вызывали ошибку
+        config: classpath:log4j2-console-only.xml
+    
+    # ✅ MongoDB настройки (URI берётся из Secret через env)
+    spring:
+      data:
+        mongodb:
+          auto-index-creation: true
+          uuid-representation: standard
+      
+      # ✅ PostgreSQL для Flyway (credentials из Secret)
+      datasource:
+        driver-class-name: org.postgresql.Driver
+        hikari:
+          connection-timeout: 30000
+          maximum-pool-size: 10
+          minimum-idle: 2
+      
+      # ✅ Flyway миграции
+      flyway:
+        enabled: true
+        locations: classpath:db/migration
+        baseline-on-migrate: true
+        validate-on-migrate: true
+        # ❗ Не указывайте здесь пароли — используйте Secret!
+      
+      # ✅ JPA настройки (если используется)
+      jpa:
+        hibernate:
+          ddl-auto: validate  # не создаёт таблицы, только валидация
+        show-sql: false
+        properties:
+          hibernate:
+            format_sql: true
+      
+      # ✅ Cloud Vault интеграция (опционально)
+      cloud:
+        vault:
+          enabled: true
+          authentication: TOKEN
+          uri: ${SPRING_CLOUD_VAULT_URI:http://vault:8200}
+          token: ${SPRING_CLOUD_VAULT_TOKEN:}
+          kv:
+            enabled: true
+            backend: ${SPRING_CLOUD_VAULT_KV_BACKEND:secret}
+            default-context: sausage-store/backend
+          fail-fast: false  # не падать, если Vault недоступен
+  
+  # ✅ Конфигурация Log4j2 только с ConsoleAppender (решает ошибку RollingFile)
+  log4j2-console-only.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <Configuration status="WARN" monitorInterval="30">
+      <Properties>
+        <Property name="LOG_PATTERN">%d{yyyy-MM-dd HH:mm:ss} [%t] %-5level %logger{36} - %msg%n</Property>
+        <Property name="CONSOLE_LOG_LEVEL">INFO</Property>
+      </Properties>
+      
+      <Appenders>
+        <!-- ✅ Только консоль для Kubernetes -->
+        <Console name="Console" target="SYSTEM_OUT" follow="true">
+          <PatternLayout pattern="${LOG_PATTERN}"/>
+        </Console>
+      </Appenders>
+      
+      <Loggers>
+        <!-- Корневой логгер -->
+        <Root level="${CONSOLE_LOG_LEVEL}">
+          <AppenderRef ref="Console"/>
+        </Root>
+        
+        <!-- Логи вашего приложения -->
+        <Logger name="com.yandex.practicum" level="DEBUG" additivity="false">
+          <AppenderRef ref="Console"/>
+        </Logger>
+        
+        <!-- Spring Framework -->
+        <Logger name="org.springframework" level="INFO" additivity="false">
+          <AppenderRef ref="Console"/>
+        </Logger>
+        
+        <!-- MongoDB driver -->
+        <Logger name="org.mongodb.driver" level="WARN" additivity="false">
+          <AppenderRef ref="Console"/>
+        </Logger>
+      </Loggers>
+    </Configuration>
+  
+  # ✅ Дополнительные настройки для production
+  application-k8s.yml: |
+    spring:
+      lifecycle:
+        timeout-per-shutdown-phase: 30s  # graceful shutdown
+      
+      # ✅ Оптимизация для контейнеров
+      jmx:
+        enabled: false  # отключаем JMX, если не используется
+      
+    # ✅ Thread pool настройки
+    server:
+      tomcat:
+        threads:
+          max: 200
+          min-spare: 10
+        connection-timeout: 20000
+        keep-alive-timeout: 60000
+    
+    # ✅ Resilience4j / Retry настройки (если используются)
+    resilience4j:
+      retry:
+        instances:
+          backend:
+            max-attempts: 3
+            wait-duration: 1s
