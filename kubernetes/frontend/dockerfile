@@ -1,0 +1,22 @@
+# frontend/Dockerfile
+FROM node:16 AS builder
+WORKDIR /app
+
+# 1. Копируем manifest'ы для кэширования зависимостей
+COPY package*.json ./
+
+# 2. Устанавливаем зависимости (кешируется, если package*.json не менялись)
+RUN npm ci
+
+# 3. Копируем исходный код
+COPY . .
+
+# 4. Собираем проект
+RUN npm run build
+
+# 5. Финальный образ
+FROM nginx:alpine
+COPY --from=builder /app/dist /usr/share/nginx/html
+# ✅ Если используете custom nginx.conf из K8s ConfigMap — не копируем его сюда
+EXPOSE 8080
+CMD ["nginx", "-g", "daemon off;"]

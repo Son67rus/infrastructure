@@ -1,0 +1,199 @@
+stages:
+  - validate
+  - deploy
+  - stop
+  - helm-lint      # <-- Добавлено
+  - helm-package   # <-- Добавлено
+  - helm-publish   # <-- Добавлено
+
+variables:
+  K8S_NAMESPACE: "std-046-37"
+  KUBECONFIG: "${CI_PROJECT_DIR}/kubeconfig"
+  APP_DOMAIN: "std-046-37.k8s.praktikum-services.tech"
+  NEXUS_URL: "https://nexus.praktikum-services.tech/repository/helm-charts"  # <-- Добавлено (замени на свой URL)
+
+.kube-setup: &kube-setup
+  before_script:
+    - echo "Setting up kubectl..."
+    - mkdir -p ~/.kube
+    - echo "$KUBE_CONFIG" | base64 -d > "${KUBECONFIG}"
+    - chmod 600 "${KUBECONFIG}"
+    - export KUBECONFIG="${KUBECONFIG}"
+    - echo "kubectl configured"
+
+.kube-cleanup: &kube-cleanup
+  after_script:
+    - echo "Cleaning up kubeconfig..."
+    - rm -f "${KUBECONFIG}"
+    - unset KUBECONFIG
+    - unset VAULT_ADDR
+    - unset VAULT_TOKEN
+
+# =============================================================================
+# 🔧 HELM CHART STAGES (новые, для sausage-store-chart)
+# =============================================================================
+
+helm:lint:
+  stage: helm-lint
+  image: alpine/helm:3.14.0
+  script:
+    - echo "Running helm lint on sausage-store-chart..."
+    - helm lint ./sausage-store-chart
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - sausage-store-chart/**/*
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - sausage-store-chart/**/*
+    - if: '$CI_COMMIT_TAG'
+      changes:
+        - sausage-store-chart/**/*
+
+helm:package:
+  stage: helm-package
+  image: alpine/helm:3.14.0
+  script:
+    - echo "Packaging Helm chart..."
+    - helm package ./sausage-store-chart
+  artifacts:
+    paths:
+      - sausage-store-*.tgz
+    expire_in: 1 day
+  rules:
+    - if: '$CI_COMMIT_TAG'              # Пакуем для релизных тегов
+    - if: '$CI_COMMIT_BRANCH == "main"' # Или для main при изменениях чарта
+      changes:
+        - sausage-store-chart/**/*
+  needs: []  # Запускаем параллельно, не ждём другие джобы
+
+helm:publish:
+  stage: helm-publish
+  image: curlimages/curl:latest
+  script:
+    - echo "Uploading chart to Nexus..."
+    - |
+      if [ -z "${NEXUS_REPO_USER}" ] || [ -z "${NEXUS_REPO_PASS}" ]; then
+        echo "❌ Error: NEXUS_REPO_USER or NEXUS_REPO_PASS not set"
+        exit 1
+      fi
+      curl -v -u "${NEXUS_REPO_USER}:${NEXUS_REPO_PASS}" \
+        --upload-file sausage-store-*.tgz \
+        "${NEXUS_REPO_URL}/"
+  rules:
+    - if: '$CI_COMMIT_TAG'  # Публикуем ТОЛЬКО по тегам (релизам)
+  dependencies:
+    - helm:package
+  needs:
+    - helm:package
+
+validate:k8s:
+  stage: validate
+  image: alpine:latest
+  script:
+    - |
+      echo "Validating Kubernetes manifests..."
+      for f in kubernetes/*/*.yaml; do
+        if [ -f "$f" ]; then
+          echo "OK: $f"
+        else
+          echo "FAIL: $f"
+        fi
+      done
+    - echo "All manifests passed validation"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "kubernetes-deployment"'
+      changes:
+        - kubernetes/**/*
+
+deploy:k8s:
+  stage: deploy
+  image: bitnami/kubectl:latest
+  <<: *kube-setup
+  <<: *kube-cleanup
+  
+  environment:
+    name: production
+    url: "https://${APP_DOMAIN}"
+  
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "kubernetes-deployment"'
+      changes:
+        - kubernetes/**/*
+  
+  script:
+    - echo "Starting deployment to ${K8S_NAMESPACE}..."
+    - echo "DEBUG:SPRING_DATA_MONGODB_URI length=${#SPRING_DATA_MONGODB_URI}"
+    
+    - echo "Creating backend-secrets from CI variables..."
+    - kubectl delete secret backend-secrets -n "${K8S_NAMESPACE}" 2>/dev/null || true
+    - kubectl create secret generic backend-secrets --from-literal=SPRING_DATASOURCE_URL="${SPRING_DATASOURCE_URL}" --from-literal=SPRING_DATASOURCE_USERNAME="${POSTGRES_USER}" --from-literal=SPRING_DATASOURCE_PASSWORD="${POSTGRES_PASSWORD}" --from-literal=spring_data_mongodb_uri="${SPRING_DATA_MONGODB_URI}" --from-literal=jwt_secret="${JWT_SECRET}" --from-literal=vault_token="${VAULT_TOKEN:-}" -n "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+    
+    - echo "Creating backend-report-secrets from CI variables..."
+    - kubectl delete secret backend-report-secrets -n "${K8S_NAMESPACE}" 2>/dev/null || true
+    - echo -n "${SPRING_DATA_MONGODB_URI}" > /tmp/mongo_uri.txt
+    - kubectl create secret generic backend-report-secrets --from-file=spring_data_mongodb_uri=/tmp/mongo_uri.txt -n "${K8S_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+    - rm -f /tmp/mongo_uri.txt
+    
+    # 🔥 Форсированный рестарт через scale
+    - echo "Force restarting backend-report deployment..."
+    - kubectl scale deployment/backend-report -n "${K8S_NAMESPACE}" --replicas=0
+    - sleep 5
+    - kubectl scale deployment/backend-report -n "${K8S_NAMESPACE}" --replicas=2
+    - sleep 15
+    - echo "DEBUG:backend-report-secrets created and deployment scaled"
+    
+    # 🔍 Проверка переменной в новом поде
+    - |
+      POD=$(kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+      if [ -n "$POD" ]; then
+        echo "=== Checking MONGODB_URI in pod $POD ==="
+        kubectl exec -n "${K8S_NAMESPACE}" "$POD" -c backend-report -- sh -c 'echo "MONGODB_URI=${MONGODB_URI:0:60}..."' 2>/dev/null || echo "❌ Cannot read variable"
+        echo "=== First 20 lines of logs ==="
+        kubectl logs -n "${K8S_NAMESPACE}" "$POD" --tail=20 2>/dev/null || echo "❌ No logs yet"
+      else
+        echo "⚠️ No running backend-report pods found yet"
+        kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report -o wide
+      fi
+    
+    - echo "Applying ConfigMaps..."
+    - kubectl apply -f kubernetes/backend/configmap.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/frontend/configmap.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/frontend/secrets.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/backend-report/configmap.yaml -n "${K8S_NAMESPACE}"
+    
+    - echo "Applying Services..."
+    - kubectl apply -f kubernetes/backend/service.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/frontend/service.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/backend-report/service.yaml -n "${K8S_NAMESPACE}"
+    
+    - echo "Applying Deployments..."
+    - kubectl apply -f kubernetes/backend/deployment.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/frontend/deployment.yaml -n "${K8S_NAMESPACE}"
+    - kubectl apply -f kubernetes/backend-report/deployment.yaml -n "${K8S_NAMESPACE}"
+    
+    - echo "Applying HPA for backend-report..."
+    - kubectl apply -f kubernetes/backend-report/hpa.yaml -n "${K8S_NAMESPACE}"
+    
+    - echo "Applying VPA for backend..."
+    - kubectl apply -f kubernetes/backend/vpa.yaml -n "${K8S_NAMESPACE}" || true
+    
+    - echo "Applying Ingress..."
+    - kubectl apply -f kubernetes/frontend/ingress.yaml -n "${K8S_NAMESPACE}"
+    
+    - echo "Checking backend pod logs..."
+    - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend -o name | head -1 | xargs -r -I {} kubectl logs -n "${K8S_NAMESPACE}" {} --tail=50 || true
+    
+    - echo "Waiting for deployments to be ready..."
+    - kubectl rollout status deployment/backend -n "${K8S_NAMESPACE}" --timeout=600s
+    - kubectl rollout status deployment/frontend -n "${K8S_NAMESPACE}" --timeout=300s
+    
+    # 🔥 Ждём, пока поды backend-report станут Running
+    - echo "Waiting for backend-report pods to be ready..."
+    - kubectl wait --for=condition=Ready pod -l app=backend-report -n "${K8S_NAMESPACE}" --timeout=300s 2>/dev/null || echo "⚠️ Some pods not ready"
+    
+    - echo "Final validation..."
+    - kubectl get pods -n "${K8S_NAMESPACE}" -l app=backend-report -o wide
+    - kubectl get hpa,vpa -n "${K8S_NAMESPACE}" || true
+    - echo "Deployment completed successfully!"

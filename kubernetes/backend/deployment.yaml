@@ -1,0 +1,118 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: std-046-37
+  labels:
+    app: backend
+    component: sausage-store
+spec:
+  # ✅ Требование: сохранение истории ревизий до 12
+  revisionHistoryLimit: 12
+  
+  replicas: 1
+  
+  # ✅ Требование: стратегия RollingUpdate
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1      # минимум 1 под всегда доступен
+      maxSurge: 20%          # не более 20% подов сверх заданного количества
+  
+  selector:
+    matchLabels:
+      app: backend
+      component: sausage-store
+  
+  template:
+    metadata:
+      labels:
+        app: backend
+        component: sausage-store
+    spec:
+      # ✅ КРИТИЧНО: имя секрета должно точно совпадать с именем в K8s
+      imagePullSecrets:
+      - name: k8s-pull-token
+      
+      containers:
+      - name: backend
+        # ✅ Используйте конкретный тег, который точно существует в registry
+        # Проверено через API: fc52b781... существует, :latest может быть нестабильным
+        image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-backend:fc52b781b337d7d93db45fab084fa94975ee8c8b
+        
+        ports:
+        - containerPort: 8080
+          name: http
+        
+        # ✅ Resources requests обязательны для работы VPA/HPA
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "256Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+        
+        # ✅ Переменные окружения из Secret
+        env:
+          # MongoDB URI
+          - name: SPRING_DATA_MONGODB_URI
+            valueFrom:
+              secretKeyRef:
+                name: backend-secrets
+                key: spring_data_mongodb_uri
+          
+          # JWT secret
+          - name: JWT_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: backend-secrets
+                key: jwt_secret
+          
+          # Vault config (опционально)
+          - name: SPRING_CLOUD_VAULT_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: backend-secrets
+                key: vault_token
+                optional: true
+          - name: SPRING_CLOUD_VAULT_URI
+            value: "http://vault.std-046-37.svc.cluster.local:8200"
+          - name: SPRING_CLOUD_VAULT_KV_BACKEND
+            value: "secret"
+          
+          # PostgreSQL credentials для Flyway
+          - name: SPRING_DATASOURCE_URL
+            valueFrom:
+              secretKeyRef:
+                name: backend-secrets
+                key: SPRING_DATASOURCE_URL
+          - name: SPRING_DATASOURCE_USERNAME
+            valueFrom:
+              secretKeyRef:
+                name: backend-secrets
+                key: SPRING_DATASOURCE_USERNAME
+          - name: SPRING_DATASOURCE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: backend-secrets
+                key: SPRING_DATASOURCE_PASSWORD
+        
+        # ✅ Probes с увеличенными таймаутами для Spring Boot
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 8080
+          initialDelaySeconds: 240  # увеличено для медленного старта
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 8080
+          initialDelaySeconds: 180  # увеличено
+          periodSeconds: 20
+          timeoutSeconds: 10
+          failureThreshold: 3

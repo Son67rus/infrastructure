@@ -1,0 +1,51 @@
+# sausage-store-chart/charts/backend/values.yaml
+# Значения по умолчанию — переопределяются из root values.yaml
+
+name: sausage-backend
+image:
+  repository: ""
+  tag: latest
+  pullPolicy: IfNotPresent
+
+replicas: 2
+
+resources:
+  requests:
+    cpu: "250m"
+    memory: "512Mi"
+  limits:
+    cpu: "500m"
+    memory: "1Gi"
+
+service:
+  type: ClusterIP
+  port: 8080
+
+config:
+  springProfilesActive: prod
+  serverPort: 8080
+
+secrets:
+  datasourceUrl: ""
+  datasourceUsername: ""
+  datasourcePassword: ""
+  mongodbUri: ""
+  jwtSecret: ""
+  vaultToken: ""
+
+vpa:
+  enabled: true
+  updateMode: "Off"
+  containerName: backend
+  resources:
+    cpu:
+      min: "250m"
+      max: "500m"
+    memory:
+      min: "256Mi"
+      max: "512Mi"
+
+# Labels
+labels:
+  app.kubernetes.io/component: backend
+  app.kubernetes.io/part-of: sausage-store

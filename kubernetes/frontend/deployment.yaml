@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: std-046-37
+  labels:
+    app: frontend
+    component: sausage-store
+spec:
+  revisionHistoryLimit: 12
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+      component: sausage-store
+  template:
+    metadata:
+      labels:
+        app: frontend
+        component: sausage-store
+    spec:
+      imagePullSecrets:
+      - name: k8s-pull-token
+      containers:
+      - name: frontend
+        image: gitlab.praktikum-services.ru:5050/std-046-37/sausage-store/sausage-frontend:latest
+        ports:
+        - containerPort: 8080
+          name: http
+        volumeMounts:
+        # Монтируем ConfigMap с nginx.conf
+        - name: nginx-config
+          mountPath: /etc/nginx/conf.d
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "128Mi"
+            cpu: "200m"
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 10
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: frontend-nginx-config

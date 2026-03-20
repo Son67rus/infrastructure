@@ -1,0 +1,82 @@
+# Значения по умолчанию — переопределяются из root values.yaml
+
+name: sausage-backend-report
+
+image:
+  repository: ""  # Заполняется из global.imageProject
+  tag: latest
+  pullPolicy: IfNotPresent
+
+replicas: 2
+
+resources:
+  requests:
+    cpu: "250m"
+    memory: "256Mi"
+  limits:
+    cpu: "500m"
+    memory: "512Mi"
+
+service:
+  type: ClusterIP
+  port: 8080
+  targetPort: 8080
+
+config:
+  port: 8080
+
+secrets:
+  # КРИТИЧНО: это значение будет передано как SPRING_DATA_MONGODB_URI в app.py
+  mongodbUri: ""
+
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 75
+
+# Labels
+labels:
+  app.kubernetes.io/component: backend-report
+  app.kubernetes.io/part-of: sausage-store
+
+# Probes
+livenessProbe:
+  path: /health
+  initialDelaySeconds: 30
+  periodSeconds: 20
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  path: /ready
+  initialDelaySeconds: 60
+  periodSeconds: 15
+  timeoutSeconds: 10
+  failureThreshold: 6
+
+# Security
+securityContext:
+  container:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 10001
+  pod:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+
+# Anti-affinity
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+    - weight: 100
+      podAffinityTerm:
+        labelSelector:
+          matchExpressions:
+          - key: app.kubernetes.io/name
+            operator: In
+            values:
+            - sausage-backend-report
+        topologyKey: kubernetes.io/hostname

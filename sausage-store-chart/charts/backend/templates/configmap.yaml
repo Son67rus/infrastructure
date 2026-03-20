@@ -1,0 +1,19 @@
+{{/* sausage-store-chart/charts/backend/templates/configmap.yaml */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "backend.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "backend.standardLabels" . | nindent 4 }}
+data:
+  application.properties: |
+    server.port={{ .Values.config.serverPort }}
+    spring.profiles.active={{ .Values.config.springProfilesActive }}
+    {{- if .Values.global.vault.enabled }}
+    spring.cloud.vault.scheme={{ .Values.global.vault.scheme }}
+    spring.cloud.vault.host={{ .Values.global.vault.host }}
+    spring.cloud.vault.port={{ .Values.global.vault.port }}
+    spring.cloud.vault.kv.enabled=true
+    spring.config.import=vault://
+    {{- end }}

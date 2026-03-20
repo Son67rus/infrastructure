@@ -1,0 +1,12 @@
+{{/* sausage-store-chart/charts/frontend/templates/configmap.yaml */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "frontend.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "frontend.standardLabels" . | nindent 4 }}
+data:
+  NGINX_PORT: {{ .Values.config.nginxPort | quote }}
+  BACKEND_URL: {{ .Values.config.backendUrl }}
+  BACKEND_REPORT_URL: {{ .Values.config.backendReportUrl }}
