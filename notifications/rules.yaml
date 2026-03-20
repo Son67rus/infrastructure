@@ -1,0 +1,42 @@
+groups:
+  - name: sausage-store-alerts
+    rules:
+      # 1. Backend не запущен
+      - alert: BackendDown
+        expr: up{job="sausage-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Backend sausage-store is DOWN"
+          description: "Backend instance {{ $labels.instance }} has been down for more than 1 minute."
+
+      # 2. Ошибки 500
+      - alert: HighHTTP500Errors
+        expr: sum(rate(http_server_requests_seconds_count{status="500", uri=~"/api/.*"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HTTP 500 errors detected"
+          description: "Backend is returning HTTP 500 errors. Rate: {{ $value }} errors/sec."
+
+      # 3. Высокая задержка POST /api/orders (p95 > 100ms)
+      - alert: HighOrderLatency
+        expr: histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{uri="/api/orders", method="POST"}[5m])) by (le)) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High latency on POST /api/orders"
+          description: "95th percentile latency is {{ $value | humanizeDuration }} (threshold: 100ms)."
+
+      # 4. Ошибки /actuator/prometheus
+      - alert: PrometheusEndpointErrors
+        expr: sum(rate(http_server_requests_seconds_count{uri="/actuator/prometheus", status=~"4..|5.."}[2m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Errors on Prometheus metrics endpoint"
+          description: "Endpoint /actuator/prometheus returned errors (status 4xx/5xx)."
